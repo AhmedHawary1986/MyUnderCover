@@ -206,6 +206,241 @@ app.MapGet("/api/handlers", async (UnderCoverDbContext db) =>
     .WithName("ListHandlers")
     .WithSummary("Lists the claims handlers.");
 
+var usCulture = System.Globalization.CultureInfo.GetCultureInfo("en-US");
+string FormatUsd(decimal amount) => amount.ToString("C2", usCulture);
+
+app.MapPost("/api/claims/{claimId}/start", async (string claimId, StartClaimRequest request, UnderCoverDbContext db) =>
+{
+    if (string.IsNullOrWhiteSpace(request.ThreadId))
+    {
+        return Results.BadRequest(new ErrorResponse("ThreadId is required."));
+    }
+
+    var claim = await db.Claims.FirstOrDefaultAsync(c => c.ClaimId == claimId);
+    if (claim is null)
+    {
+        return Results.NotFound();
+    }
+
+    if (claim.Status is not ("waiting" or "in_progress"))
+    {
+        return Results.Conflict(new ErrorResponse($"Claim {claimId} cannot be started from status {claim.Status}."));
+    }
+
+    claim.Status = "in_progress";
+    claim.CurrentThreadId = request.ThreadId;
+    await db.SaveChangesAsync();
+
+    return Results.Ok(new { claim.ClaimId, claim.Status, ThreadId = claim.CurrentThreadId });
+})
+    .WithName("StartClaim")
+    .WithSummary("Moves a waiting or in-progress claim to in_progress.");
+
+app.MapPost("/api/claims/{claimId}/steps", async (string claimId, RecordStepRequest request, UnderCoverDbContext db) =>
+{
+    if (string.IsNullOrWhiteSpace(request.ThreadId) ||
+        string.IsNullOrWhiteSpace(request.Text) ||
+        request.Kind is not ("tool_call" or "tool_result" or "note"))
+    {
+        return Results.BadRequest(new ErrorResponse("Valid threadId, kind (tool_call, tool_result, note), and text are required."));
+    }
+
+    var claimExists = await db.Claims.AnyAsync(c => c.ClaimId == claimId);
+    if (!claimExists)
+    {
+        return Results.NotFound();
+    }
+
+    var step = new ClaimStep
+    {
+        ClaimId = claimId,
+        ThreadId = request.ThreadId,
+        Kind = request.Kind,
+        Text = request.Text,
+        RecordedAt = DateTimeOffset.UtcNow,
+    };
+
+    db.ClaimSteps.Add(step);
+    await db.SaveChangesAsync();
+
+    var dto = new ClaimStepDto(step.Id, step.ThreadId, step.Kind, step.Text, step.RecordedAt);
+    return Results.Created($"/api/claims/{claimId}", dto);
+})
+    .WithName("RecordStep")
+    .WithSummary("Records an agent step on a claim.");
+
+app.MapPost("/api/claims/{claimId}/decision", async (string claimId, RecordDecisionRequest request, UnderCoverDbContext db) =>
+{
+    if (request.Decision is not ("approve" or "decline" or "refer"))
+    {
+        return Results.BadRequest(new ErrorResponse("Decision must be approve, decline, or refer."));
+    }
+
+    if (request.Payout < 0)
+    {
+        return Results.BadRequest(new ErrorResponse("Payout cannot be negative."));
+    }
+
+    if (request.Decision == "approve" && request.Payout <= 0)
+    {
+        return Results.BadRequest(new ErrorResponse("An approved claim must have a payout greater than $0.00."));
+    }
+
+    if (request.Decision is ("decline" or "refer") && request.Payout != 0)
+    {
+        return Results.BadRequest(new ErrorResponse("A declined or referred claim must have a payout of $0.00."));
+    }
+
+    if (string.IsNullOrWhiteSpace(request.Reason) ||
+        string.IsNullOrWhiteSpace(request.PolicySection) ||
+        string.IsNullOrWhiteSpace(request.ThreadId))
+    {
+        return Results.BadRequest(new ErrorResponse("Reason, policySection, and threadId are required."));
+    }
+
+    var claim = await db.Claims
+        .Include(c => c.Decision)
+        .FirstOrDefaultAsync(c => c.ClaimId == claimId);
+    if (claim is null)
+    {
+        return Results.NotFound();
+    }
+
+    if (claim.Status != "in_progress" || claim.Decision is not null)
+    {
+        return Results.Conflict(new ErrorResponse($"Claim {claimId} cannot be decided from status {claim.Status}."));
+    }
+
+    var company = await db.CompanySettings.FirstAsync();
+    var needsSignOff = request.Decision == "approve" && request.Payout > company.PayoutApprovalLimit;
+
+    var decision = new ClaimDecision
+    {
+        ClaimId = claimId,
+        ThreadId = request.ThreadId,
+        Decision = request.Decision,
+        Payout = request.Payout,
+        Calculation = request.Calculation,
+        Reason = request.Reason,
+        PolicySection = request.PolicySection,
+        DecidedAt = DateTimeOffset.UtcNow,
+    };
+
+    claim.Decision = decision;
+    claim.Status = needsSignOff ? "awaiting_sign_off" : "decided";
+    await db.SaveChangesAsync();
+
+    var dto = new ClaimDecisionDto(
+        decision.Decision,
+        decision.Payout,
+        decision.Calculation,
+        decision.Reason,
+        decision.PolicySection,
+        decision.ThreadId,
+        decision.DecidedAt,
+        decision.SignedOffByHandlerId,
+        decision.SignedOffAt);
+    return Results.Created($"/api/claims/{claimId}", dto);
+})
+    .WithName("RecordDecision")
+    .WithSummary("Records the agent's decision on an in-progress claim.");
+
+app.MapPost("/api/claims/{claimId}/payments", async (string claimId, PayClaimRequest request, UnderCoverDbContext db) =>
+{
+    if (request.Amount <= 0)
+    {
+        return Results.BadRequest(new ErrorResponse("Payment amount must be greater than $0.00."));
+    }
+
+    var claim = await db.Claims
+        .Include(c => c.Decision)
+        .Include(c => c.Payment)
+        .FirstOrDefaultAsync(c => c.ClaimId == claimId);
+    if (claim is null)
+    {
+        return Results.NotFound();
+    }
+
+    if (claim.Decision is null || claim.Decision.Decision != "approve")
+    {
+        return Results.Conflict(new ErrorResponse("Claim does not have an approved decision."));
+    }
+
+    if (claim.Status == "awaiting_sign_off")
+    {
+        return Results.Conflict(new ErrorResponse($"Payment of {FormatUsd(request.Amount)} needs a handler's sign-off."));
+    }
+
+    if (claim.Payment is not null)
+    {
+        return Results.Conflict(new ErrorResponse("Claim has already been paid."));
+    }
+
+    if (request.Amount != claim.Decision.Payout)
+    {
+        return Results.Conflict(new ErrorResponse(
+            $"Payment amount {FormatUsd(request.Amount)} does not match approved payout {FormatUsd(claim.Decision.Payout)}."));
+    }
+
+    var payment = new ClaimPayment
+    {
+        ClaimId = claimId,
+        Amount = request.Amount,
+        PaidBy = "agent",
+        PaidAt = DateTimeOffset.UtcNow,
+    };
+
+    db.ClaimPayments.Add(payment);
+    await db.SaveChangesAsync();
+
+    return Results.Created($"/api/claims/{claimId}", new ClaimPaymentDto(payment.Amount, payment.PaidBy, payment.PaidAt));
+})
+    .WithName("PayClaim")
+    .WithSummary("Pays an approved claim when no handler sign-off is pending.");
+
+app.MapPost("/api/claims/{claimId}/sign-off", async (string claimId, SignOffClaimRequest request, UnderCoverDbContext db) =>
+{
+    var handler = await db.Handlers.FirstOrDefaultAsync(h => h.HandlerId == request.HandlerId);
+    if (handler is null || !handler.CanApproveOverLimit)
+    {
+        return Results.BadRequest(new ErrorResponse($"Unknown or unauthorized handler {request.HandlerId}."));
+    }
+
+    var claim = await db.Claims
+        .Include(c => c.Decision)
+        .Include(c => c.Payment)
+        .FirstOrDefaultAsync(c => c.ClaimId == claimId);
+    if (claim is null)
+    {
+        return Results.NotFound();
+    }
+
+    if (claim.Status != "awaiting_sign_off" || claim.Decision is null || claim.Payment is not null)
+    {
+        return Results.Conflict(new ErrorResponse($"Claim {claimId} is not waiting for sign-off."));
+    }
+
+    var now = DateTimeOffset.UtcNow;
+    claim.Decision.SignedOffByHandlerId = handler.HandlerId;
+    claim.Decision.SignedOffAt = now;
+    claim.Status = "decided";
+
+    var payment = new ClaimPayment
+    {
+        ClaimId = claimId,
+        Amount = claim.Decision.Payout,
+        PaidBy = handler.HandlerId,
+        PaidAt = now,
+    };
+
+    db.ClaimPayments.Add(payment);
+    await db.SaveChangesAsync();
+
+    return Results.Ok(new ClaimPaymentDto(payment.Amount, payment.PaidBy, payment.PaidAt));
+})
+    .WithName("SignOffClaim")
+    .WithSummary("Signs off an over-limit approval and records the payment.");
+
 app.Run();
 
 public sealed record HealthResponse(string Status);

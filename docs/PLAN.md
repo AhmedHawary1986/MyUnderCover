@@ -81,16 +81,16 @@ Let the agent work a claim and enforce the sign-off rule in the backend.
 
 Success criteria:
 
-- [ ] Starting a `waiting` claim moves it to `in_progress`; starting a `decided` one returns 409
-- [ ] Steps come back from `GetClaim` in the order they were recorded
-- [ ] Approving `$420.00` moves the claim to `decided`; `PayClaim` with $420.00 returns 201, and a second payment returns 409
-- [ ] `PayClaim` with an amount other than the approved payout returns 409
-- [ ] Approving $1,000.00 is `decided`; approving $1,000.01 is `awaiting_sign_off`
-- [ ] On an `awaiting_sign_off` claim, `PayClaim` returns 409 and no payment row exists
-- [ ] `SignOffClaim` by `HND-01` moves it to `decided` and records the payment of the approved payout; a second sign-off returns 409
-- [ ] `PayClaim` on a declined or referred claim returns 409
-- [ ] Invalid input (unknown decision, negative payout, approve with $0.00, unknown handler) returns 400
-- [ ] Backend coverage is at least 80%
+- [x] Starting a `waiting` claim moves it to `in_progress`; starting a `decided` one returns 409
+- [x] Steps come back from `GetClaim` in the order they were recorded
+- [x] Approving `$420.00` moves the claim to `decided`; `PayClaim` with $420.00 returns 201, and a second payment returns 409
+- [x] `PayClaim` with an amount other than the approved payout returns 409
+- [x] Approving $1,000.00 is `decided`; approving $1,000.01 is `awaiting_sign_off`
+- [x] On an `awaiting_sign_off` claim, `PayClaim` returns 409 and no payment row exists
+- [x] `SignOffClaim` by `HND-01` moves it to `decided` and records the payment of the approved payout; a second sign-off returns 409
+- [x] `PayClaim` on a declined or referred claim returns 409
+- [x] Invalid input (unknown decision, negative payout, approve with $0.00, unknown handler) returns 400
+- [x] Backend coverage is at least 80%
 
 ## Phase 4: The UnderCover Agent
 

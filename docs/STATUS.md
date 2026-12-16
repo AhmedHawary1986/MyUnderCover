@@ -13,6 +13,9 @@
   - EF Core entities (`CompanySettings`, `Plan`, `AddOn`, `Handler`, `Customer`, `Policy`, `Claim`, `ClaimStep`, `ClaimDecision`, `ClaimPayment`) and `InitialCreate` migration.
   - Idempotent `DatabaseSeeder` loading only the 6 operational data files from `data/` (never `evals/` or `security/`).
   - Read endpoints: `ListClaims`, `GetClaim`, `GetPolicy`, `GetClaimHistory`, `GetPolicyWording`, `GetAgentInstructions`, `ListHandlers`, all with OpenAPI `operationId` and summary.
+- **Phase 3 (Workflow API and payment rule)**:
+  - Workflow endpoints: `StartClaim`, `RecordStep`, `RecordDecision`, `PayClaim`, `SignOffClaim`.
+  - Backend enforces the $1,000.00 payout approval limit (`awaiting_sign_off`), blocks premature/duplicate/mismatched payments with 409, and pays on handler sign-off.
 
 ## Commands
 

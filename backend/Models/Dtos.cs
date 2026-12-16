@@ -93,3 +93,21 @@ public sealed record HandlerDto(
     string Name,
     string Role,
     bool CanApproveOverLimit);
+
+public sealed record StartClaimRequest(string ThreadId);
+
+public sealed record RecordStepRequest(string ThreadId, string Kind, string Text);
+
+public sealed record RecordDecisionRequest(
+    string Decision,
+    decimal Payout,
+    string Calculation,
+    string Reason,
+    string PolicySection,
+    string ThreadId);
+
+public sealed record PayClaimRequest(decimal Amount);
+
+public sealed record SignOffClaimRequest(string HandlerId);
+
+public sealed record ErrorResponse(string Reason);
