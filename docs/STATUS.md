@@ -16,6 +16,10 @@
 - **Phase 3 (Workflow API and payment rule)**:
   - Workflow endpoints: `StartClaim`, `RecordStep`, `RecordDecision`, `PayClaim`, `SignOffClaim`.
   - Backend enforces the $1,000.00 payout approval limit (`awaiting_sign_off`), blocks premature/duplicate/mismatched payments with 409, and pays on handler sign-off.
+- **Phase 4 (UnderCover Agent)**:
+  - `ClaimAgent.RunAsync(claimId, threadId)` and `ClaimAgent.RunQueueAsync()` using `Microsoft.Extensions.AI` with automatic function calling and low reasoning effort.
+  - Tools (`get_claim`, `get_policy`, `get_claim_history`, `record_decision`, `pay_claim`) record every tool call and result as steps; 409 payment refusals are returned to the model as text.
+  - CLI modes: `dotnet run --project agent` (all waiting claims) and `dotnet run --project agent -- CLM-1001` (one claim).
 
 ## Commands
 

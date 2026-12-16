@@ -104,14 +104,14 @@ Build the agent and its two command-line modes.
 
 Success criteria:
 
-- [ ] Unit tests with a scripted stub `IChatClient` and stub HTTP handler show that `RunAsync`:
-  - [ ] starts the claim, sends the instructions and the policy wording in the prompt, and records each tool call as a step
-  - [ ] records the decision the model makes, and pays an approved payout
-  - [ ] passes a 409 refusal on payment back to the model as text, without throwing
-- [ ] A test shows the run-all mode works only `waiting` claims, in queue order, with a new thread id for each
-- [ ] A test shows `MODEL_NAME` overrides the default model and reasoning effort is set to low
+- [x] Unit tests with a scripted stub `IChatClient` and stub HTTP handler show that `RunAsync`:
+  - [x] starts the claim, sends the instructions and the policy wording in the prompt, and records each tool call as a step
+  - [x] records the decision the model makes, and pays an approved payout
+  - [x] passes a 409 refusal on payment back to the model as text, without throwing
+- [x] A test shows the run-all mode works only `waiting` claims, in queue order, with a new thread id for each
+- [x] A test shows `MODEL_NAME` overrides the default model and reasoning effort is set to low
 - [ ] With the backend running and a key in `.env`, `dotnet run --project agent -- CLM-1001` prints a decision line, and `GET /api/claims/CLM-1001` shows the decision, a reason of two or three sentences, a policy section, and the steps (a live smoke check, not part of `npm run check`)
-- [ ] Agent coverage is at least 80%
+- [x] Agent coverage is at least 80%
 
 ## Phase 5: The dashboard
 
