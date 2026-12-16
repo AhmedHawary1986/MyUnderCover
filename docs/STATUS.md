@@ -9,6 +9,10 @@
   - `.env` loader added to `backend/` and `agent/`.
   - `Microsoft.Extensions.AI` and `Microsoft.Extensions.AI.OpenAI` upgraded to 11.1.0.
   - Local `dotnet-ef` tool manifest (`dotnet-tools.json`) and per-test-class SQL Server database fixture (`UnderCoverApiFactory`).
+- **Phase 2 (Domain model, seeding and the read API)**:
+  - EF Core entities (`CompanySettings`, `Plan`, `AddOn`, `Handler`, `Customer`, `Policy`, `Claim`, `ClaimStep`, `ClaimDecision`, `ClaimPayment`) and `InitialCreate` migration.
+  - Idempotent `DatabaseSeeder` loading only the 6 operational data files from `data/` (never `evals/` or `security/`).
+  - Read endpoints: `ListClaims`, `GetClaim`, `GetPolicy`, `GetClaimHistory`, `GetPolicyWording`, `GetAgentInstructions`, `ListHandlers`, all with OpenAPI `operationId` and summary.
 
 ## Commands
 

@@ -53,15 +53,15 @@ Store the business data and serve what the agent and the dashboard read.
 
 Success criteria:
 
-- [ ] `dotnet ef migrations list --project backend` shows the initial migration
-- [ ] Starting the backend on an empty database seeds it: `GET /api/claims` returns 25 claims, all `waiting`, `CLM-1001` first
-- [ ] `GET /api/claims/CLM-1001` returns 3 items totaling $420.00 and 4 documents
-- [ ] `GET /api/policies/POL-2001` returns plan `premium` with a $50.00 deductible and a $300.00 per-item limit
-- [ ] `GET /api/customers/CUS-3001/claim-history` returns one previous claim and no email, phone, address or date of birth
-- [ ] `GET /api/claims/CLM-9999` returns 404
-- [ ] `GET /openapi/v1.json` gives every operation an `operationId` and a summary, and no optional parameters (checked by a test)
-- [ ] A test shows no API response contains a claim id from `data/security/` and that the seeder never opens `data/evals/` (a test reads the seeder's file list)
-- [ ] Restarting the backend does not seed a second time
+- [x] `dotnet ef migrations list --project backend` shows the initial migration
+- [x] Starting the backend on an empty database seeds it: `GET /api/claims` returns 25 claims, all `waiting`, `CLM-1001` first
+- [x] `GET /api/claims/CLM-1001` returns 3 items totaling $420.00 and 4 documents
+- [x] `GET /api/policies/POL-2001` returns plan `premium` with a $50.00 deductible and a $300.00 per-item limit
+- [x] `GET /api/customers/CUS-3001/claim-history` returns one previous claim and no email, phone, address or date of birth
+- [x] `GET /api/claims/CLM-9999` returns 404
+- [x] `GET /openapi/v1.json` gives every operation an `operationId` and a summary, and no optional parameters (checked by a test)
+- [x] A test shows no API response contains a claim id from `data/security/` and that the seeder never opens `data/evals/` (a test reads the seeder's file list)
+- [x] Restarting the backend does not seed a second time
 
 ## Phase 3: The workflow API and the payment rule
 

@@ -1,0 +1,95 @@
+namespace UnderCover.Backend.Models;
+
+public sealed record ClaimQueueItemDto(
+    string ClaimId,
+    string CustomerName,
+    string ClaimType,
+    decimal AmountClaimed,
+    string Status);
+
+public sealed record ClaimStepDto(
+    int Id,
+    string ThreadId,
+    string Kind,
+    string Text,
+    DateTimeOffset RecordedAt);
+
+public sealed record ClaimDecisionDto(
+    string Decision,
+    decimal Payout,
+    string Calculation,
+    string Reason,
+    string PolicySection,
+    string ThreadId,
+    DateTimeOffset DecidedAt,
+    string? SignedOffByHandlerId,
+    DateTimeOffset? SignedOffAt);
+
+public sealed record ClaimPaymentDto(
+    decimal Amount,
+    string PaidBy,
+    DateTimeOffset PaidAt);
+
+public sealed record ClaimDetailDto(
+    string ClaimId,
+    string PolicyId,
+    string CustomerId,
+    string CustomerName,
+    string ClaimType,
+    string SubmittedOn,
+    string IncidentDate,
+    string IncidentLocation,
+    string Summary,
+    string Story,
+    List<ClaimItem> Items,
+    decimal AmountClaimed,
+    List<ClaimDocument> Documents,
+    string Status,
+    int QueuePosition,
+    ClaimDecisionDto? Decision,
+    ClaimPaymentDto? Payment,
+    List<ClaimStepDto> Steps);
+
+public sealed record PlanDto(
+    string PlanId,
+    string Name,
+    decimal TripCancellationMax,
+    int TripDelayWaitingHours,
+    decimal TripDelayMax,
+    int BaggageDelayWaitingHours,
+    decimal BaggageDelayMax,
+    decimal BaggageMax,
+    decimal PerItemLimit,
+    decimal PassportMax,
+    decimal EmergencyMedicalMax,
+    decimal Deductible,
+    List<string> DeductibleAppliesTo);
+
+public sealed record AddOnDto(
+    string AddOnId,
+    string Name,
+    string Effect,
+    decimal? ElectronicsPerItemLimit);
+
+public sealed record PolicyDetailDto(
+    string PolicyId,
+    string CustomerId,
+    string PurchasedOn,
+    string SoldThrough,
+    PolicyTrip Trip,
+    List<string> Travelers,
+    string Status,
+    PlanDto Plan,
+    List<AddOnDto> AddOns);
+
+public sealed record ClaimHistoryDto(
+    string CustomerId,
+    string Name,
+    string CustomerSince,
+    List<PreviousClaim> PreviousClaims);
+
+public sealed record HandlerDto(
+    string HandlerId,
+    string Name,
+    string Role,
+    bool CanApproveOverLimit);

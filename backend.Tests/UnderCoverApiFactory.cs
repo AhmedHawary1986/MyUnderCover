@@ -30,11 +30,10 @@ public sealed class UnderCoverApiFactory : WebApplicationFactory<Program>, IAsyn
         });
     }
 
-    public async Task InitializeAsync()
+    public Task InitializeAsync()
     {
-        using var scope = Services.CreateScope();
-        var db = scope.ServiceProvider.GetRequiredService<UnderCoverDbContext>();
-        await db.Database.EnsureCreatedAsync();
+        _ = Services;
+        return Task.CompletedTask;
     }
 
     public new async Task DisposeAsync()
