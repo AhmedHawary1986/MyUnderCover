@@ -1,31 +1,38 @@
 # Status
 
-## Built so far
+## Built
 
-- **Phase 1 (Foundations and data)**:
-  - Git repository initialized with pre-commit hook (`scripts/install-hooks.mjs`) running `check:dotnet` and `check:dashboard`.
-  - `.NET` 80% line coverage enforced (`scripts/check-dotnet.mjs`); ESLint and Prettier configured for `dashboard/`.
-  - Business data copied to `data/` (25 claims in `data/claims.json`).
-  - `.env` loader added to `backend/` and `agent/`.
-  - `Microsoft.Extensions.AI` and `Microsoft.Extensions.AI.OpenAI` upgraded to 11.1.0.
-  - Local `dotnet-ef` tool manifest (`dotnet-tools.json`) and per-test-class SQL Server database fixture (`UnderCoverApiFactory`).
-- **Phase 2 (Domain model, seeding and the read API)**:
-  - EF Core entities (`CompanySettings`, `Plan`, `AddOn`, `Handler`, `Customer`, `Policy`, `Claim`, `ClaimStep`, `ClaimDecision`, `ClaimPayment`) and `InitialCreate` migration.
-  - Idempotent `DatabaseSeeder` loading only the 6 operational data files from `data/` (never `evals/` or `security/`).
-  - Read endpoints: `ListClaims`, `GetClaim`, `GetPolicy`, `GetClaimHistory`, `GetPolicyWording`, `GetAgentInstructions`, `ListHandlers`, all with OpenAPI `operationId` and summary.
-- **Phase 3 (Workflow API and payment rule)**:
-  - Workflow endpoints: `StartClaim`, `RecordStep`, `RecordDecision`, `PayClaim`, `SignOffClaim`.
-  - Backend enforces the $1,000.00 payout approval limit (`awaiting_sign_off`), blocks premature/duplicate/mismatched payments with 409, and pays on handler sign-off.
-- **Phase 4 (UnderCover Agent)**:
-  - `ClaimAgent.RunAsync(claimId, threadId)` and `ClaimAgent.RunQueueAsync()` using `Microsoft.Extensions.AI` with automatic function calling and low reasoning effort.
-  - Tools (`get_claim`, `get_policy`, `get_claim_history`, `record_decision`, `pay_claim`) record every tool call and result as steps; 409 payment refusals are returned to the model as text.
-  - CLI modes: `dotnet run --project agent` (all waiting claims) and `dotnet run --project agent -- CLM-1001` (one claim).
-- **Phase 5 (Dashboard)**:
-  - React Router pages: Queue (`/`), Claim detail (`/claims/:claimId`) with 2-second polling for in-progress steps and handler sign-off, and read-only Instructions (`/instructions`).
-  - Brand styling from `docs/BRAND.md` (Instrument Sans, Instrument Serif, JetBrains Mono, light and dark modes, USD formatting).
+The claims pilot is complete:
+
+- `backend/`: ASP.NET Core Web API (.NET 9) + EF Core (SQL Server) with `InitialCreate` migration, idempotent seeder from `data/` (never reading `data/evals/` or `data/security/`), OpenAPI with `operationId` and summaries on every endpoint, and the $1,000.00 payout sign-off rule enforced in the backend.
+- `agent/`: .NET 9 UnderCover Agent using `Microsoft.Extensions.AI` against OpenRouter (`openai/gpt-6-luna` with low reasoning effort by default, or `MODEL_NAME`), with tools `get_claim`, `get_policy`, `get_claim_history`, `record_decision`, and `pay_claim`. Every tool call and result is recorded as a step on the claim.
+- `dashboard/`: React + Vite + TypeScript dashboard in UnderCover brand styling (light and dark mode) with Queue (`/`), Claim detail (`/claims/:claimId`) with live polling and handler sign-off, and read-only Instructions (`/instructions`).
+- `e2e/`: Playwright end-to-end tests running against a fresh `UnderCover_E2E` SQL Server database.
 
 ## Commands
 
-- `dotnet restore` and `npm install` — install dependencies and git pre-commit hook
-- `npm run dev` — start backend and dashboard
-- `npm run check` — run all .NET, dashboard, and Playwright checks
+- Install everything (including git pre-commit hook):
+  ```powershell
+  dotnet restore
+  npm install
+  ```
+- Start backend and dashboard:
+  ```powershell
+  npm run dev
+  ```
+- Run the agent on every waiting claim in queue order:
+  ```powershell
+  dotnet run --project agent
+  ```
+- Run the agent on one claim:
+  ```powershell
+  dotnet run --project agent -- CLM-1001
+  ```
+- Run all checks (.NET format/build/tests + 80% coverage, dashboard format/lint/typecheck/tests + 80% coverage, Playwright E2E):
+  ```powershell
+  npm run check
+  ```
+- Reset the local database (re-seeds on next backend start):
+  ```powershell
+  sqlcmd -S "(localdb)\mssqllocaldb" -Q "IF DB_ID('UnderCover') IS NOT NULL BEGIN ALTER DATABASE UnderCover SET SINGLE_USER WITH ROLLBACK IMMEDIATE; DROP DATABASE UnderCover; END"
+  ```

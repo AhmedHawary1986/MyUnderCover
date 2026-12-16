@@ -142,13 +142,13 @@ Lock the behavior down end to end and document it.
 
 Success criteria:
 
-- [ ] Playwright tests pass for:
-  - [ ] the queue shows 25 waiting claims
-  - [ ] a claim decided through the API shows its decision, reason, section and payment
-  - [ ] a $1,450.00 approval shows Waiting for sign-off, the payment attempt is refused, and signing off as Dana Whitfield shows Decided and the payment
-  - [ ] the instructions page is read only
-- [ ] `docs/STATUS.md` lists the run commands, `dotnet run --project agent` and `dotnet run --project agent -- CLM-1001`
-- [ ] `npm run check` passes from a clean clone after `dotnet restore` and `npm install`
+- [x] Playwright tests pass for:
+  - [x] the queue shows 25 waiting claims
+  - [x] a claim decided through the API shows its decision, reason, section and payment
+  - [x] a $1,450.00 approval shows Waiting for sign-off, the payment attempt is refused, and signing off as Dana Whitfield shows Decided and the payment
+  - [x] the instructions page is read only
+- [x] `docs/STATUS.md` lists the run commands, `dotnet run --project agent` and `dotnet run --project agent -- CLM-1001`
+- [x] `npm run check` passes from a clean clone after `dotnet restore` and `npm install`
 - [ ] A live run of `dotnet run --project agent` on a fresh database works the whole queue, leaving no claim `in_progress`
 
 ## Assumptions to confirm at review

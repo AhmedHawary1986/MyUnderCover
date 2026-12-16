@@ -1,35 +1,26 @@
-# UnderCover (.NET)
+# UnderCover (.NET Edition)
 
-Travel insurance claims platform and AI agent built with ASP.NET Core Web API (.NET 9), Microsoft SQL Server, React + Vite + TypeScript, and Playwright.
+Travel insurance claims platform and AI agent built with ASP.NET Core (.NET 9), Microsoft SQL Server, `Microsoft.Extensions.AI`, React/Vite, and Playwright.
 
-## Setup
-
-1. Copy `.env.example` to `.env` and set `OPENROUTER_API_KEY` and `ConnectionStrings__DefaultConnection`.
-2. Restore dependencies:
+## Quick start
 
 ```powershell
 dotnet restore
 npm install
-```
-
-## Run
-
-```powershell
 npm run dev
 ```
 
-- Backend API: `http://localhost:5000`
-- Dashboard: `http://localhost:5173`
-
-Run the agent:
+Set `OPENROUTER_API_KEY` in `.env` (see `.env.example`), then run the agent:
 
 ```powershell
 dotnet run --project agent
 dotnet run --project agent -- CLM-1001
 ```
 
-## Checks
+Run all checks:
 
 ```powershell
 npm run check
 ```
+
+See `docs/STATUS.md` for full details.
