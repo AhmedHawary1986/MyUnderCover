@@ -124,14 +124,14 @@ Give the handlers the four views the spec lists, in the brand.
 
 Success criteria:
 
-- [ ] Vitest tests with a mocked `fetch` cover the queue, a decided claim, an in-progress claim that picks up new steps on the next poll, sign-off, and the instructions page; dashboard coverage is at least 80%
-- [ ] `npm run check:dashboard` passes
-- [ ] In the browser (Playwright MCP), with the backend seeded:
-  - [ ] `/` lists 25 claims, `CLM-1001` first, all Waiting
-  - [ ] `/claims/CLM-1001` shows the story, $420.00 claimed and the four documents
-  - [ ] `/instructions` shows the instructions with no way to edit them
-  - [ ] Running the agent on a claim while its page is open shows steps arriving and then the decision
-  - [ ] The pages follow the brand in light and dark mode, and work at phone width
+- [x] Vitest tests with a mocked `fetch` cover the queue, a decided claim, an in-progress claim that picks up new steps on the next poll, sign-off, and the instructions page; dashboard coverage is at least 80%
+- [x] `npm run check:dashboard` passes
+- [x] In the browser (Playwright MCP), with the backend seeded:
+  - [x] `/` lists 25 claims, `CLM-1001` first, all Waiting
+  - [x] `/claims/CLM-1001` shows the story, $420.00 claimed and the four documents
+  - [x] `/instructions` shows the instructions with no way to edit them
+  - [x] Running the agent on a claim while its page is open shows steps arriving and then the decision
+  - [x] The pages follow the brand in light and dark mode, and work at phone width
 
 ## Phase 6: End-to-end tests, docs and hand-over
 

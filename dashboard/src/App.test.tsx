@@ -1,47 +1,363 @@
-import { cleanup, render, screen, waitFor } from "@testing-library/react";
+import {
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+} from "@testing-library/react";
+import { MemoryRouter } from "react-router-dom";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { App } from "./App";
 
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  vi.useRealTimers();
+  vi.unstubAllGlobals();
+});
 
-describe("App", () => {
-  it("shows online when backend health returns ok", async () => {
+const samplePolicy = {
+  policyId: "POL-2001",
+  customerId: "CUS-3001",
+  purchasedOn: "2026-04-22",
+  soldThrough: "Meridian Air",
+  trip: {
+    destination: "Rome, Italy",
+    departsOn: "2026-06-10",
+    returnsOn: "2026-06-18",
+    tripCost: 3100,
+  },
+  travelers: ["Maya Patel"],
+  status: "active",
+  plan: {
+    planId: "premium",
+    name: "UnderCover Premium",
+    deductible: 50,
+    perItemLimit: 300,
+  },
+  addOns: [],
+};
+
+const sampleHandlers = [
+  {
+    handlerId: "HND-01",
+    name: "Dana Whitfield",
+    role: "Senior Claims Handler",
+    canApproveOverLimit: true,
+  },
+];
+
+describe("Dashboard", () => {
+  it("renders the queue and toggles dark mode", async () => {
     vi.stubGlobal(
       "fetch",
       vi.fn().mockResolvedValue({
         ok: true,
-        json: async () => ({ status: "ok" }),
+        json: async () => [
+          {
+            claimId: "CLM-1001",
+            customerName: "Maya Patel",
+            claimType: "trip_delay",
+            amountClaimed: 420,
+            status: "waiting",
+          },
+        ],
       }),
     );
 
-    render(<App />);
+    render(
+      <MemoryRouter initialEntries={["/"]}>
+        <App />
+      </MemoryRouter>,
+    );
 
     await waitFor(() => {
-      expect(screen.getByTestId("backend-status").textContent).toBe(
-        "Backend status: online",
+      expect(screen.getByText("CLM-1001")).toBeTruthy();
+      expect(screen.getByText("$420.00")).toBeTruthy();
+      expect(screen.getByText("Waiting")).toBeTruthy();
+    });
+
+    fireEvent.click(screen.getByRole("button", { name: "Dark mode" }));
+    expect(document.documentElement.getAttribute("data-theme")).toBe("dark");
+  });
+
+  it("renders a decided claim with decision, payment, policy, and steps", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn().mockImplementation(async (url: string) => {
+        if (url === "/api/claims/CLM-1001") {
+          return {
+            ok: true,
+            json: async () => ({
+              claimId: "CLM-1001",
+              policyId: "POL-2001",
+              customerId: "CUS-3001",
+              customerName: "Maya Patel",
+              claimType: "trip_delay",
+              submittedOn: "2026-06-24",
+              incidentDate: "2026-06-18",
+              incidentLocation: "Rome, Italy",
+              summary: "Flight canceled",
+              story: "My flight home was canceled.",
+              items: [
+                {
+                  description: "Hotel",
+                  category: "accommodation",
+                  amount: 420,
+                },
+              ],
+              amountClaimed: 420,
+              documents: [
+                { name: "Receipt", type: "receipt", content: "$420.00" },
+              ],
+              status: "decided",
+              queuePosition: 1,
+              decision: {
+                decision: "approve",
+                payout: 420,
+                calculation: "420",
+                reason: "Covered delay.",
+                policySection: "Section 4.2",
+                threadId: "t-1",
+                decidedAt: "2026-06-24T00:00:00Z",
+                signedOffByHandlerId: null,
+                signedOffAt: null,
+              },
+              payment: {
+                amount: 420,
+                paidBy: "agent",
+                paidAt: "2026-06-24T00:00:01Z",
+              },
+              steps: [
+                {
+                  id: 1,
+                  threadId: "t-1",
+                  kind: "tool_call",
+                  text: "get_claim(CLM-1001)",
+                  recordedAt: "2026-06-24T00:00:00Z",
+                },
+              ],
+            }),
+          };
+        }
+        if (url === "/api/policies/POL-2001") {
+          return { ok: true, json: async () => samplePolicy };
+        }
+        return { ok: true, json: async () => sampleHandlers };
+      }),
+    );
+
+    render(
+      <MemoryRouter initialEntries={["/claims/CLM-1001"]}>
+        <App />
+      </MemoryRouter>,
+    );
+
+    await waitFor(() => {
+      expect(screen.getByText("My flight home was canceled.")).toBeTruthy();
+      expect(screen.getByText("Covered delay.")).toBeTruthy();
+      expect(screen.getByTestId("payment-info").textContent).toContain(
+        "$420.00",
+      );
+      expect(screen.getByText("get_claim(CLM-1001)")).toBeTruthy();
+    });
+  });
+
+  it("polls an in-progress claim and picks up new steps", async () => {
+    let claimCalls = 0;
+    vi.stubGlobal(
+      "fetch",
+      vi.fn().mockImplementation(async (url: string) => {
+        if (url === "/api/claims/CLM-1002") {
+          claimCalls++;
+          return {
+            ok: true,
+            json: async () => ({
+              claimId: "CLM-1002",
+              policyId: "POL-2001",
+              customerId: "CUS-3001",
+              customerName: "Tom Becker",
+              claimType: "baggage",
+              submittedOn: "2026-07-20",
+              incidentDate: "2026-06-21",
+              incidentLocation: "Frankfurt",
+              summary: "Lost bag",
+              story: "Lost my bag.",
+              items: [],
+              amountClaimed: 500,
+              documents: [],
+              status: "in_progress",
+              queuePosition: 2,
+              decision: null,
+              payment: null,
+              steps:
+                claimCalls === 1
+                  ? [
+                      {
+                        id: 1,
+                        threadId: "t-2",
+                        kind: "tool_call",
+                        text: "step-one",
+                        recordedAt: "2026-07-20T00:00:00Z",
+                      },
+                    ]
+                  : [
+                      {
+                        id: 1,
+                        threadId: "t-2",
+                        kind: "tool_call",
+                        text: "step-one",
+                        recordedAt: "2026-07-20T00:00:00Z",
+                      },
+                      {
+                        id: 2,
+                        threadId: "t-2",
+                        kind: "tool_result",
+                        text: "step-two",
+                        recordedAt: "2026-07-20T00:00:02Z",
+                      },
+                    ],
+            }),
+          };
+        }
+        if (url === "/api/policies/POL-2001") {
+          return { ok: true, json: async () => samplePolicy };
+        }
+        return { ok: true, json: async () => sampleHandlers };
+      }),
+    );
+
+    render(
+      <MemoryRouter initialEntries={["/claims/CLM-1002"]}>
+        <App />
+      </MemoryRouter>,
+    );
+
+    await waitFor(() => {
+      expect(screen.getByText("step-one")).toBeTruthy();
+    });
+
+    await waitFor(
+      () => {
+        expect(screen.getByText("step-two")).toBeTruthy();
+      },
+      { timeout: 4000 },
+    );
+  });
+
+  it("signs off an awaiting_sign_off claim", async () => {
+    let signedOff = false;
+    vi.stubGlobal(
+      "fetch",
+      vi.fn().mockImplementation(async (url: string, init?: RequestInit) => {
+        if (
+          url === "/api/claims/CLM-1003/sign-off" &&
+          init?.method === "POST"
+        ) {
+          signedOff = true;
+          return {
+            ok: true,
+            json: async () => ({
+              amount: 1450,
+              paidBy: "HND-01",
+              paidAt: "2026-07-20T00:00:00Z",
+            }),
+          };
+        }
+        if (url === "/api/claims/CLM-1003") {
+          return {
+            ok: true,
+            json: async () => ({
+              claimId: "CLM-1003",
+              policyId: "POL-2001",
+              customerId: "CUS-3001",
+              customerName: "Aiko Tanaka",
+              claimType: "trip_cancellation",
+              submittedOn: "2026-07-20",
+              incidentDate: "2026-06-21",
+              incidentLocation: "Lisbon",
+              summary: "Canceled trip",
+              story: "Had to cancel.",
+              items: [],
+              amountClaimed: 1450,
+              documents: [],
+              status: signedOff ? "decided" : "awaiting_sign_off",
+              queuePosition: 3,
+              decision: {
+                decision: "approve",
+                payout: 1450,
+                calculation: "1450",
+                reason: "Covered cancellation.",
+                policySection: "Section 3",
+                threadId: "t-3",
+                decidedAt: "2026-07-20T00:00:00Z",
+                signedOffByHandlerId: signedOff ? "HND-01" : null,
+                signedOffAt: signedOff ? "2026-07-20T00:00:05Z" : null,
+              },
+              payment: signedOff
+                ? {
+                    amount: 1450,
+                    paidBy: "HND-01",
+                    paidAt: "2026-07-20T00:00:05Z",
+                  }
+                : null,
+              steps: [],
+            }),
+          };
+        }
+        if (url === "/api/policies/POL-2001") {
+          return { ok: true, json: async () => samplePolicy };
+        }
+        return { ok: true, json: async () => sampleHandlers };
+      }),
+    );
+
+    render(
+      <MemoryRouter initialEntries={["/claims/CLM-1003"]}>
+        <App />
+      </MemoryRouter>,
+    );
+
+    await waitFor(() => {
+      expect(screen.getByText("Waiting for sign-off")).toBeTruthy();
+    });
+
+    fireEvent.click(screen.getByRole("button", { name: "Sign off" }));
+
+    await waitFor(() => {
+      expect(screen.getByText("Decided")).toBeTruthy();
+      expect(screen.getByTestId("payment-info").textContent).toContain(
+        "$1,450.00",
       );
     });
   });
 
-  it("shows offline when backend health fails", async () => {
-    vi.stubGlobal("fetch", vi.fn().mockRejectedValue(new Error("down")));
-
-    render(<App />);
-
-    await waitFor(() => {
-      expect(screen.getByTestId("backend-status").textContent).toBe(
-        "Backend status: offline",
-      );
-    });
-  });
-
-  it("mounts into root element from main.tsx", async () => {
+  it("renders read-only agent instructions", async () => {
     vi.stubGlobal(
       "fetch",
       vi.fn().mockResolvedValue({
         ok: true,
-        json: async () => ({ status: "ok" }),
+        text: async () => "# UnderCover Agent Instructions\nWork from wording.",
       }),
+    );
+
+    render(
+      <MemoryRouter initialEntries={["/instructions"]}>
+        <App />
+      </MemoryRouter>,
+    );
+
+    await waitFor(() => {
+      expect(screen.getByTestId("instructions-content").textContent).toContain(
+        "Work from wording.",
+      );
+    });
+    expect(screen.queryByRole("textbox")).toBeNull();
+  });
+
+  it("mounts via main.tsx", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn().mockResolvedValue({ ok: true, json: async () => [] }),
     );
     const root = document.createElement("div");
     root.id = "root";
