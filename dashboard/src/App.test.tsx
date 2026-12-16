@@ -47,20 +47,78 @@ const sampleHandlers = [
 ];
 
 describe("Dashboard", () => {
-  it("renders the queue and toggles dark mode", async () => {
+  it("renders the queue with decisions, navigates on row click, and toggles dark mode", async () => {
     vi.stubGlobal(
       "fetch",
-      vi.fn().mockResolvedValue({
-        ok: true,
-        json: async () => [
-          {
-            claimId: "CLM-1001",
-            customerName: "Maya Patel",
-            claimType: "trip_delay",
-            amountClaimed: 420,
-            status: "waiting",
-          },
-        ],
+      vi.fn().mockImplementation(async (url: string) => {
+        if (url === "/api/claims") {
+          return {
+            ok: true,
+            json: async () => [
+              {
+                claimId: "CLM-1001",
+                customerName: "Maya Patel",
+                claimType: "trip_delay",
+                amountClaimed: 420,
+                status: "waiting",
+                decision: null,
+              },
+              {
+                claimId: "CLM-1002",
+                customerName: "Tom Becker",
+                claimType: "baggage",
+                amountClaimed: 500,
+                status: "decided",
+                decision: "approve",
+              },
+              {
+                claimId: "CLM-1003",
+                customerName: "Aiko Tanaka",
+                claimType: "trip_cancellation",
+                amountClaimed: 1450,
+                status: "decided",
+                decision: "decline",
+              },
+              {
+                claimId: "CLM-1004",
+                customerName: "Liam Brooks",
+                claimType: "medical",
+                amountClaimed: 900,
+                status: "decided",
+                decision: "refer",
+              },
+            ],
+          };
+        }
+        if (url === "/api/claims/CLM-1001") {
+          return {
+            ok: true,
+            json: async () => ({
+              claimId: "CLM-1001",
+              policyId: "POL-2001",
+              customerId: "CUS-3001",
+              customerName: "Maya Patel",
+              claimType: "trip_delay",
+              submittedOn: "2026-06-24",
+              incidentDate: "2026-06-18",
+              incidentLocation: "Rome, Italy",
+              summary: "Flight canceled",
+              story: "My flight home was canceled.",
+              items: [],
+              amountClaimed: 420,
+              documents: [],
+              status: "waiting",
+              queuePosition: 1,
+              decision: null,
+              payment: null,
+              steps: [],
+            }),
+          };
+        }
+        if (url === "/api/policies/POL-2001") {
+          return { ok: true, json: async () => samplePolicy };
+        }
+        return { ok: true, json: async () => sampleHandlers };
       }),
     );
 
@@ -74,10 +132,20 @@ describe("Dashboard", () => {
       expect(screen.getByText("CLM-1001")).toBeTruthy();
       expect(screen.getByText("$420.00")).toBeTruthy();
       expect(screen.getByText("Waiting")).toBeTruthy();
+      expect(screen.getByText("—")).toBeTruthy();
+      expect(screen.getByText("Approved")).toBeTruthy();
+      expect(screen.getByText("Declined")).toBeTruthy();
+      expect(screen.getByText("Referred")).toBeTruthy();
     });
 
     fireEvent.click(screen.getByRole("button", { name: "Dark mode" }));
     expect(document.documentElement.getAttribute("data-theme")).toBe("dark");
+
+    fireEvent.click(screen.getByText("Maya Patel"));
+    await waitFor(() => {
+      expect(screen.getByText("My flight home was canceled.")).toBeTruthy();
+      expect(screen.getByText("Back to queue")).toBeTruthy();
+    });
   });
 
   it("renders a decided claim with decision, payment, policy, and steps", async () => {

@@ -44,6 +44,11 @@ public class WorkflowApiTests(UnderCoverApiFactory factory) : IClassFixture<Unde
         Assert.Equal("tool_result", detail.Steps[1].Kind);
         Assert.NotNull(detail.Payment);
         Assert.Equal(420.00m, detail.Payment.Amount);
+
+        var queue = await client.GetFromJsonAsync<List<ClaimQueueItemDto>>("/api/claims");
+        Assert.NotNull(queue);
+        var queued = Assert.Single(queue, c => c.ClaimId == "CLM-1001");
+        Assert.Equal("approve", queued.Decision);
     }
 
     [Fact]

@@ -5,7 +5,8 @@ public sealed record ClaimQueueItemDto(
     string CustomerName,
     string ClaimType,
     decimal AmountClaimed,
-    string Status);
+    string Status,
+    string? Decision);
 
 public sealed record ClaimStepDto(
     int Id,

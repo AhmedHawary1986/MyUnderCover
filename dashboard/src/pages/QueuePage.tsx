@@ -1,14 +1,16 @@
 import { useEffect, useState } from "react";
-import { Link } from "react-router-dom";
+import { Link, useNavigate } from "react-router-dom";
 import {
   type ClaimQueueItem,
   formatClaimType,
+  formatDecision,
   formatStatus,
   formatUsd,
   listClaims,
 } from "../api";
 
 export function QueuePage() {
+  const navigate = useNavigate();
   const [claims, setClaims] = useState<ClaimQueueItem[]>([]);
   const [error, setError] = useState<string | null>(null);
 
@@ -38,25 +40,40 @@ export function QueuePage() {
               <th>Type</th>
               <th>Claimed</th>
               <th>Status</th>
+              <th>Decision</th>
             </tr>
           </thead>
           <tbody>
             {claims.map((claim) => (
-              <tr key={claim.claimId} className="queue-row">
+              <tr
+                key={claim.claimId}
+                className="queue-row"
+                onClick={() => navigate(`/claims/${claim.claimId}`)}
+              >
                 <td className="mono">
-                  <Link to={`/claims/${claim.claimId}`}>{claim.claimId}</Link>
-                </td>
-                <td>
-                  <Link to={`/claims/${claim.claimId}`}>
-                    {claim.customerName}
+                  <Link
+                    to={`/claims/${claim.claimId}`}
+                    onClick={(e) => e.stopPropagation()}
+                  >
+                    {claim.claimId}
                   </Link>
                 </td>
+                <td>{claim.customerName}</td>
                 <td>{formatClaimType(claim.claimType)}</td>
                 <td className="mono">{formatUsd(claim.amountClaimed)}</td>
                 <td>
                   <span className={`badge badge-${claim.status}`}>
                     {formatStatus(claim.status)}
                   </span>
+                </td>
+                <td>
+                  {claim.decision ? (
+                    <span className={`badge badge-decision-${claim.decision}`}>
+                      {formatDecision(claim.decision)}
+                    </span>
+                  ) : (
+                    <span className="muted-dash">—</span>
+                  )}
                 </td>
               </tr>
             ))}

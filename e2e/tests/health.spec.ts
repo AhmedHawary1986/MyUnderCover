@@ -40,7 +40,12 @@ test.describe("UnderCover Claims Pilot", () => {
     });
     expect(payResp.status()).toBe(201);
 
-    await page.goto("/claims/CLM-1001");
+    await page.goto("/");
+    const clm1001Row = page.locator("tbody tr", { hasText: "CLM-1001" });
+    await expect(clm1001Row).toContainText("Approved");
+    await clm1001Row.click();
+
+    await expect(page).toHaveURL(/\/claims\/CLM-1001$/);
     await expect(page.getByText("Decided")).toBeVisible();
     await expect(
       page.getByText("Covered trip delay over 6 hours with receipts."),

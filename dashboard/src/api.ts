@@ -4,6 +4,7 @@ export interface ClaimQueueItem {
   claimType: string;
   amountClaimed: number;
   status: string;
+  decision: string | null;
 }
 
 export interface ClaimItem {
@@ -119,6 +120,19 @@ export function formatStatus(status: string): string {
       return "Decided";
     default:
       return status;
+  }
+}
+
+export function formatDecision(decision: string | null): string {
+  switch (decision) {
+    case "approve":
+      return "Approved";
+    case "decline":
+      return "Declined";
+    case "refer":
+      return "Referred";
+    default:
+      return "—";
   }
 }
 

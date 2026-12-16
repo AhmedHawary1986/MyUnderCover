@@ -185,6 +185,25 @@ a {
   color: var(--midnight);
 }
 
+.badge-decision-approve {
+  background: var(--sea-green);
+  color: var(--midnight);
+}
+
+.badge-decision-decline {
+  background: var(--raspberry);
+  color: #ffffff;
+}
+
+.badge-decision-refer {
+  background: var(--marigold);
+  color: var(--midnight);
+}
+
+.muted-dash {
+  color: var(--ink-muted);
+}
+
 .grid-two {
   display: grid;
   grid-template-columns: 2fr 1fr;

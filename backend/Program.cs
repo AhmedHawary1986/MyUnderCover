@@ -19,7 +19,7 @@ builder.Services.AddCors(options =>
 });
 
 var connectionString = builder.Configuration.GetConnectionString("DefaultConnection")
-    ?? "Server=(localdb)\\mssqllocaldb;Database=UnderCover;Trusted_Connection=True;TrustServerCertificate=True;";
+    ?? "Server=EG-CXZ4ML3\\SQLEXPRESS;Database=UnderCover;Trusted_Connection=True;TrustServerCertificate=True;";
 
 builder.Services.AddDbContext<UnderCoverDbContext>(options =>
     options.UseSqlServer(connectionString));
@@ -43,13 +43,15 @@ app.MapGet("/api/claims", async (UnderCoverDbContext db) =>
 {
     var claims = await db.Claims
         .Include(c => c.Customer)
+        .Include(c => c.Decision)
         .OrderBy(c => c.QueuePosition)
         .Select(c => new ClaimQueueItemDto(
             c.ClaimId,
             c.Customer!.Name,
             c.ClaimType,
             c.AmountClaimed,
-            c.Status))
+            c.Status,
+            c.Decision != null ? c.Decision.Decision : null))
         .ToListAsync();
     return Results.Ok(claims);
 })

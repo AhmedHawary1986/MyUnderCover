@@ -93,7 +93,20 @@ export function ClaimPage() {
           }}
         >
           <div>
-            <span className="mono">{claim.claimId}</span>
+            <Link
+              to="/"
+              style={{
+                display: "inline-block",
+                marginBottom: "0.35rem",
+                color: "var(--accent-text)",
+                fontWeight: 500,
+              }}
+            >
+              Back to queue
+            </Link>
+            <div>
+              <span className="mono">{claim.claimId}</span>
+            </div>
             <h2 style={{ margin: "0.25rem 0 0" }}>{claim.summary}</h2>
             <p style={{ margin: "0.25rem 0 0", color: "var(--ink-muted)" }}>
               {claim.customerName} · {formatClaimType(claim.claimType)} ·{" "}
