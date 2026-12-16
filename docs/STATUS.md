@@ -1,0 +1,17 @@
+# Status
+
+## Built so far
+
+- **Phase 1 (Foundations and data)**:
+  - Git repository initialized with pre-commit hook (`scripts/install-hooks.mjs`) running `check:dotnet` and `check:dashboard`.
+  - `.NET` 80% line coverage enforced (`scripts/check-dotnet.mjs`); ESLint and Prettier configured for `dashboard/`.
+  - Business data copied to `data/` (25 claims in `data/claims.json`).
+  - `.env` loader added to `backend/` and `agent/`.
+  - `Microsoft.Extensions.AI` and `Microsoft.Extensions.AI.OpenAI` upgraded to 11.1.0.
+  - Local `dotnet-ef` tool manifest (`dotnet-tools.json`) and per-test-class SQL Server database fixture (`UnderCoverApiFactory`).
+
+## Commands
+
+- `dotnet restore` and `npm install` — install dependencies and git pre-commit hook
+- `npm run dev` — start backend and dashboard
+- `npm run check` — run all .NET, dashboard, and Playwright checks

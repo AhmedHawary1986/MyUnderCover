@@ -1,0 +1,17 @@
+# .NET
+bin/
+obj/
+TestResults/
+*.user
+*.suo
+
+# Node / Frontend
+node_modules/
+dashboard/dist/
+dashboard/coverage/
+e2e/playwright-report/
+e2e/test-results/
+
+# Environment
+.env
+.env.local

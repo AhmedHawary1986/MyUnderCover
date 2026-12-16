@@ -1,0 +1,21 @@
+{
+  "name": "undercover-dotnet",
+  "private": true,
+  "workspaces": [
+    "dashboard",
+    "e2e"
+  ],
+  "scripts": {
+    "prepare": "node scripts/install-hooks.mjs",
+    "dev:backend": "dotnet watch run --project backend/UnderCover.Backend.csproj",
+    "dev:dashboard": "npm --workspace dashboard run dev",
+    "dev": "concurrently \"npm run dev:backend\" \"npm run dev:dashboard\"",
+    "check:dotnet": "node scripts/check-dotnet.mjs",
+    "check:dashboard": "npm --workspace dashboard run check",
+    "check:e2e": "npm --workspace e2e run test",
+    "check": "npm run check:dotnet && npm run check:dashboard && npm run check:e2e"
+  },
+  "devDependencies": {
+    "concurrently": "^9.1.2"
+  }
+}
