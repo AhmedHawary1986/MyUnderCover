@@ -183,7 +183,7 @@ app.MapGet("/api/customers/{customerId}/claim-history", async (string customerId
 
 app.MapGet("/api/policy-wording", () =>
 {
-    var text = File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "Content", "policy_wording.md"));
+    var text = File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "Content", "policy_wording_short.md"));
     return Results.Text(text, "text/markdown");
 })
     .WithName("GetPolicyWording")

@@ -92,7 +92,7 @@ public class ReadApiTests(UnderCoverApiFactory factory) : IClassFixture<UnderCov
         var client = factory.CreateClient();
 
         var wording = await client.GetStringAsync("/api/policy-wording");
-        Assert.Contains("UnderCover", wording);
+        Assert.Contains("Policy Wording, short version", wording);
 
         var instructions = await client.GetStringAsync("/api/agent/instructions");
         Assert.Contains("policy wording", instructions, StringComparison.OrdinalIgnoreCase);
