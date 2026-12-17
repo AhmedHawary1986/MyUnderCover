@@ -117,6 +117,7 @@ public sealed class Claim
     public string Status { get; set; } = "waiting";
     public int QueuePosition { get; set; }
     public string? CurrentThreadId { get; set; }
+    public decimal? ModelCost { get; set; }
 
     public Policy? Policy { get; set; }
     public Customer? Customer { get; set; }

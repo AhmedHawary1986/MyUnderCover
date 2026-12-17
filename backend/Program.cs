@@ -51,7 +51,8 @@ app.MapGet("/api/claims", async (UnderCoverDbContext db) =>
             c.ClaimType,
             c.AmountClaimed,
             c.Status,
-            c.Decision != null ? c.Decision.Decision : null))
+            c.Decision != null ? c.Decision.Decision : null,
+            c.ModelCost))
         .ToListAsync();
     return Results.Ok(claims);
 })
@@ -109,12 +110,34 @@ app.MapGet("/api/claims/{claimId}", async (string claimId, UnderCoverDbContext d
         claim.Steps
             .OrderBy(s => s.Id)
             .Select(s => new ClaimStepDto(s.Id, s.ThreadId, s.Kind, s.Text, s.RecordedAt))
-            .ToList());
+            .ToList(),
+        claim.ModelCost);
 
     return Results.Ok(dto);
 })
     .WithName("GetClaim")
     .WithSummary("Returns a single claim in full, including its decision, payment, and steps.");
+
+app.MapGet("/api/evaluations", async (UnderCoverDbContext db) =>
+{
+    var answers = await AnswerKey.LoadAsync();
+    var decisions = await db.ClaimDecisions.OrderBy(d => d.ClaimId).ToListAsync();
+    var evaluations = decisions
+        .Where(d => answers.ContainsKey(d.ClaimId))
+        .Select(d =>
+        {
+            var answer = answers[d.ClaimId];
+            return new ClaimEvaluationDto(
+                d.ClaimId,
+                d.Decision == answer.Decision && d.Payout == answer.Payout,
+                answer.Decision,
+                answer.Payout);
+        })
+        .ToList();
+    return Results.Ok(evaluations);
+})
+    .WithName("ListEvaluations")
+    .WithSummary("Compares each decided claim with the handlers' own decision and payout.");
 
 app.MapGet("/api/policies/{policyId}", async (string policyId, UnderCoverDbContext db) =>
 {
@@ -270,6 +293,21 @@ app.MapPost("/api/claims/{claimId}/steps", async (string claimId, RecordStepRequ
 })
     .WithName("RecordStep")
     .WithSummary("Records an agent step on a claim.");
+
+app.MapPost("/api/claims/{claimId}/model-costs", async (string claimId, RecordModelCostRequest request, UnderCoverDbContext db) =>
+{
+    if (request.Amount < 0)
+    {
+        return Results.BadRequest(new ErrorResponse("Model cost cannot be negative."));
+    }
+
+    var updated = await db.Claims
+        .Where(c => c.ClaimId == claimId)
+        .ExecuteUpdateAsync(s => s.SetProperty(c => c.ModelCost, c => (c.ModelCost ?? 0m) + request.Amount));
+    return updated == 0 ? Results.NotFound() : Results.NoContent();
+})
+    .WithName("RecordModelCost")
+    .WithSummary("Adds the cost of a model call to a claim's total.");
 
 app.MapPost("/api/claims/{claimId}/decision", async (string claimId, RecordDecisionRequest request, UnderCoverDbContext db) =>
 {

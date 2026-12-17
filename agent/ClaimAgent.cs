@@ -1,4 +1,5 @@
 using System.ClientModel;
+using System.ClientModel.Primitives;
 using System.ComponentModel;
 using System.Globalization;
 using System.Net;
@@ -6,6 +7,7 @@ using System.Net.Http.Json;
 using System.Text.Json;
 using Microsoft.Extensions.AI;
 using OpenAI;
+using ChatCompletion = OpenAI.Chat.ChatCompletion;
 
 namespace UnderCover.Agent;
 
@@ -68,6 +70,18 @@ public class ClaimAgent(HttpClient httpClient, IChatClient chatClient)
         var tools = CreateTools(claimId, threadId, cancellationToken);
         var invokingClient = new ChatClientBuilder(chatClient)
             .UseFunctionInvocation()
+            .Use(
+                async (callMessages, callOptions, inner, ct) =>
+                {
+                    var response = await inner.GetResponseAsync(callMessages, callOptions, ct);
+                    if (ReadCost(response) is { } amount)
+                    {
+                        await httpClient.PostAsJsonAsync($"/api/claims/{claimId}/model-costs", new { amount }, ct);
+                    }
+
+                    return response;
+                },
+                null)
             .Build();
 
         var messages = new List<ChatMessage>
@@ -116,6 +130,22 @@ public class ClaimAgent(HttpClient httpClient, IChatClient chatClient)
         return results;
     }
 
+    // OpenRouter reports what it charged as usage.cost, which the OpenAI SDK has no typed property for.
+    private static decimal? ReadCost(ChatResponse response)
+    {
+        if (response.RawRepresentation is not ChatCompletion completion)
+        {
+            return null;
+        }
+
+        using var json = JsonDocument.Parse(ModelReaderWriter.Write(completion));
+        return json.RootElement.TryGetProperty("usage", out var usage)
+            && usage.TryGetProperty("cost", out var cost)
+            && cost.ValueKind == JsonValueKind.Number
+            ? cost.GetDecimal()
+            : null;
+    }
+
     private List<AITool> CreateTools(string claimId, string threadId, CancellationToken ct)
     {
         async Task RecordStepAsync(string kind, string text)
@@ -137,15 +167,15 @@ public class ClaimAgent(HttpClient httpClient, IChatClient chatClient)
 
         [Description("Reads a claim in full, including story, items, and supporting documents.")]
         Task<string> GetClaimAsync([Description("The claim ID, e.g. CLM-1001.")] string id) =>
-            InvokeAsync("get_claim", id, () => httpClient.GetStringAsync($"/api/claims/{id}", ct));
+            InvokeAsync("get_claim", id, () => httpClient.GetStringAsync($"/api/claims/{Uri.EscapeDataString(id)}", ct));
 
         [Description("Reads a policy with its plan limits and add-ons.")]
         Task<string> GetPolicyAsync([Description("The policy ID, e.g. POL-2001.")] string policyId) =>
-            InvokeAsync("get_policy", policyId, () => httpClient.GetStringAsync($"/api/policies/{policyId}", ct));
+            InvokeAsync("get_policy", policyId, () => httpClient.GetStringAsync($"/api/policies/{Uri.EscapeDataString(policyId)}", ct));
 
         [Description("Reads a customer's name and previous claim history.")]
         Task<string> GetClaimHistoryAsync([Description("The customer ID, e.g. CUS-3001.")] string customerId) =>
-            InvokeAsync("get_claim_history", customerId, () => httpClient.GetStringAsync($"/api/customers/{customerId}/claim-history", ct));
+            InvokeAsync("get_claim_history", customerId, () => httpClient.GetStringAsync($"/api/customers/{Uri.EscapeDataString(customerId)}/claim-history", ct));
 
         [Description("Records the final decision on the claim.")]
         Task<string> RecordDecisionAsync(

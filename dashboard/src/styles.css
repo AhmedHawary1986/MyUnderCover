@@ -200,6 +200,16 @@ a {
   color: var(--midnight);
 }
 
+.badge-correct {
+  background: var(--sea-green);
+  color: var(--midnight);
+}
+
+.badge-incorrect {
+  background: var(--raspberry);
+  color: #ffffff;
+}
+
 .muted-dash {
   color: var(--ink-muted);
 }

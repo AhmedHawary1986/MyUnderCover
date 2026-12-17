@@ -1,21 +1,38 @@
 import { useEffect, useState } from "react";
 import { Link, useParams } from "react-router-dom";
+import { EvaluationBadge } from "../EvaluationBadge";
 import {
   type ClaimDetail,
+  type ClaimEvaluation,
   type HandlerInfo,
   type PolicyDetail,
   formatClaimType,
+  formatDecision,
+  formatModelCost,
   formatStatus,
   formatUsd,
   getClaim,
   getPolicy,
+  listEvaluations,
   listHandlers,
   signOffClaim,
 } from "../api";
 
+const SETTLING_MS = 60_000;
+
+// The agent still pays and finishes its run after it records the decision.
+function agentMayBeWorking(claim: ClaimDetail): boolean {
+  return (
+    claim.status === "in_progress" ||
+    (claim.decision !== null &&
+      Date.now() - Date.parse(claim.decision.decidedAt) < SETTLING_MS)
+  );
+}
+
 export function ClaimPage() {
   const { claimId } = useParams<{ claimId: string }>();
   const [claim, setClaim] = useState<ClaimDetail | null>(null);
+  const [evaluation, setEvaluation] = useState<ClaimEvaluation>();
   const [policy, setPolicy] = useState<PolicyDetail | null>(null);
   const [handlers, setHandlers] = useState<HandlerInfo[]>([]);
   const [selectedHandler, setSelectedHandler] = useState<string>("");
@@ -42,14 +59,22 @@ export function ClaimPage() {
   }, [claimId]);
 
   useEffect(() => {
-    if (!claimId || claim?.status !== "in_progress") return;
+    if (!claimId || !claim || !agentMayBeWorking(claim)) return;
     const timer = window.setInterval(() => {
       getClaim(claimId)
         .then(setClaim)
         .catch(() => undefined);
     }, 2000);
     return () => window.clearInterval(timer);
-  }, [claimId, claim?.status]);
+  }, [claimId, claim]);
+
+  const decidedAt = claim?.decision?.decidedAt;
+  useEffect(() => {
+    if (!decidedAt) return;
+    listEvaluations()
+      .then((list) => setEvaluation(list.find((e) => e.claimId === claimId)))
+      .catch(() => undefined);
+  }, [claimId, decidedAt]);
 
   async function handleSignOff() {
     if (!claimId || !selectedHandler) return;
@@ -241,6 +266,28 @@ export function ClaimPage() {
             ) : (
               <p style={{ color: "var(--ink-muted)" }}>No decision yet.</p>
             )}
+          </section>
+
+          <section className="panel">
+            <h3>Agent check</h3>
+            <p>
+              Model cost:{" "}
+              <span className="mono" data-testid="model-cost">
+                {formatModelCost(claim.modelCost)}
+              </span>
+            </p>
+            <div data-testid="evaluation">
+              <EvaluationBadge evaluation={evaluation} />
+              {evaluation && (
+                <p>
+                  Handler&apos;s decision:{" "}
+                  {formatDecision(evaluation.expectedDecision)} ·{" "}
+                  <span className="mono">
+                    {formatUsd(evaluation.expectedPayout)}
+                  </span>
+                </p>
+              )}
+            </div>
           </section>
 
           <section className="panel">

@@ -6,7 +6,14 @@ public sealed record ClaimQueueItemDto(
     string ClaimType,
     decimal AmountClaimed,
     string Status,
-    string? Decision);
+    string? Decision,
+    decimal? ModelCost);
+
+public sealed record ClaimEvaluationDto(
+    string ClaimId,
+    bool Correct,
+    string ExpectedDecision,
+    decimal ExpectedPayout);
 
 public sealed record ClaimStepDto(
     int Id,
@@ -49,7 +56,8 @@ public sealed record ClaimDetailDto(
     int QueuePosition,
     ClaimDecisionDto? Decision,
     ClaimPaymentDto? Payment,
-    List<ClaimStepDto> Steps);
+    List<ClaimStepDto> Steps,
+    decimal? ModelCost);
 
 public sealed record PlanDto(
     string PlanId,
@@ -106,6 +114,8 @@ public sealed record RecordDecisionRequest(
     string Reason,
     string PolicySection,
     string ThreadId);
+
+public sealed record RecordModelCostRequest(decimal Amount);
 
 public sealed record PayClaimRequest(decimal Amount);
 

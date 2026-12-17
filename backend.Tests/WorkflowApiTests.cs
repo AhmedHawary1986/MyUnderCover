@@ -8,6 +8,32 @@ namespace UnderCover.Backend.Tests;
 public class WorkflowApiTests(UnderCoverApiFactory factory) : IClassFixture<UnderCoverApiFactory>
 {
     [Fact]
+    public async Task ModelCosts_AddUpOnTheClaim()
+    {
+        var client = factory.CreateClient();
+
+        var before = await client.GetFromJsonAsync<ClaimDetailDto>("/api/claims/CLM-1025");
+        Assert.Null(before!.ModelCost);
+
+        foreach (var amount in new[] { 0.0012m, 0.00034m })
+        {
+            var resp = await client.PostAsJsonAsync("/api/claims/CLM-1025/model-costs", new RecordModelCostRequest(amount));
+            Assert.Equal(HttpStatusCode.NoContent, resp.StatusCode);
+        }
+
+        var after = await client.GetFromJsonAsync<ClaimDetailDto>("/api/claims/CLM-1025");
+        Assert.Equal(0.00154m, after!.ModelCost);
+
+        var queue = await client.GetFromJsonAsync<List<ClaimQueueItemDto>>("/api/claims");
+        Assert.Equal(0.00154m, queue!.Single(c => c.ClaimId == "CLM-1025").ModelCost);
+
+        var negative = await client.PostAsJsonAsync("/api/claims/CLM-1025/model-costs", new RecordModelCostRequest(-1m));
+        Assert.Equal(HttpStatusCode.BadRequest, negative.StatusCode);
+        var unknown = await client.PostAsJsonAsync("/api/claims/CLM-9999/model-costs", new RecordModelCostRequest(1m));
+        Assert.Equal(HttpStatusCode.NotFound, unknown.StatusCode);
+    }
+
+    [Fact]
     public async Task StartStepsApproveAndPay_WithinLimit_SucceedsAndBlocksDuplicatePayment()
     {
         var client = factory.CreateClient();

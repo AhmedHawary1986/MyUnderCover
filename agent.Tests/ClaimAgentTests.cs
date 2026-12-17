@@ -1,7 +1,10 @@
+using System.ClientModel;
+using System.ClientModel.Primitives;
 using System.Net;
 using System.Text;
 using System.Text.Json;
 using Microsoft.Extensions.AI;
+using OpenAI;
 using Xunit;
 
 namespace UnderCover.Agent.Tests;
@@ -149,6 +152,66 @@ public class ClaimAgentTests
         Assert.Equal(2, results.Count);
         Assert.Equal(["CLM-1002", "CLM-1003"], started.Select(s => s.ClaimId).ToList());
         Assert.Equal(["thread-1", "thread-2"], started.Select(s => s.ThreadId).ToList());
+    }
+
+    [Fact]
+    public async Task RunAsync_RecordsTheCostOpenRouterReportsForEachModelCall()
+    {
+        var costs = new List<decimal>();
+        var backend = new ScriptedHttpHandler(async (method, path, body) =>
+        {
+            if (path == "/api/claims/CLM-1001/model-costs")
+            {
+                using var doc = JsonDocument.Parse(body);
+                costs.Add(doc.RootElement.GetProperty("amount").GetDecimal());
+            }
+
+            return (HttpStatusCode.OK, "{}");
+        });
+
+        var replies = new Queue<string>(
+        [
+            """{"id":"1","object":"chat.completion","created":1,"model":"m","choices":[{"index":0,"finish_reason":"tool_calls","message":{"role":"assistant","content":null,"tool_calls":[{"id":"c1","type":"function","function":{"name":"get_claim","arguments":"{\"id\":\"CLM-1001\"}"}}]}}],"usage":{"prompt_tokens":10,"completion_tokens":5,"total_tokens":15,"cost":0.0012}}""",
+            """{"id":"2","object":"chat.completion","created":1,"model":"m","choices":[{"index":0,"finish_reason":"stop","message":{"role":"assistant","content":"Done."}}],"usage":{"prompt_tokens":10,"completion_tokens":5,"total_tokens":15,"cost":3.4e-05}}""",
+        ]);
+        var openRouter = new ScriptedHttpHandler(async (_, _, _) => (HttpStatusCode.OK, replies.Dequeue()));
+
+        using var modelHttp = new HttpClient(openRouter);
+        var openAi = new OpenAIClient(new ApiKeyCredential("test"), new OpenAIClientOptions
+        {
+            Endpoint = new Uri("http://localhost/api/v1"),
+            Transport = new HttpClientPipelineTransport(modelHttp),
+        });
+        using var httpClient = new HttpClient(backend) { BaseAddress = new Uri("http://localhost:5000") };
+        using var chatClient = openAi.GetChatClient("m").AsIChatClient();
+
+        await new ClaimAgent(httpClient, chatClient).RunAsync("CLM-1001", "thread-1");
+
+        Assert.Equal([0.0012m, 0.000034m], costs);
+    }
+
+    [Fact]
+    public async Task Tools_CannotReachOtherEndpointsThroughAnId()
+    {
+        var paths = new List<string>();
+        var handler = new ScriptedHttpHandler(async (_, path, _) =>
+        {
+            paths.Add(path);
+            return (HttpStatusCode.OK, "{}");
+        });
+        var chatClient = new ScriptedChatClient(
+        [
+            new ChatResponse(new ChatMessage(ChatRole.Assistant,
+            [
+                new FunctionCallContent("c1", "get_claim", new Dictionary<string, object?> { ["id"] = "../evaluations" }),
+            ])),
+            new ChatResponse(new ChatMessage(ChatRole.Assistant, "Done.")),
+        ]);
+        using var httpClient = new HttpClient(handler) { BaseAddress = new Uri("http://localhost:5000") };
+
+        await new ClaimAgent(httpClient, chatClient).RunAsync("CLM-1001", "thread-1");
+
+        Assert.DoesNotContain("/api/evaluations", paths);
     }
 
     [Fact]

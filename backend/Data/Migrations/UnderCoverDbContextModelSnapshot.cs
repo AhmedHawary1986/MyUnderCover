@@ -80,6 +80,10 @@ namespace UnderCover.Backend.Data.Migrations
                         .IsRequired()
                         .HasColumnType("nvarchar(max)");
 
+                    b.Property<decimal?>("ModelCost")
+                        .HasPrecision(18, 10)
+                        .HasColumnType("decimal(18,10)");
+
                     b.Property<string>("PolicyId")
                         .IsRequired()
                         .HasColumnType("nvarchar(450)");

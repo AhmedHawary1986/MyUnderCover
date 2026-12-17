@@ -35,6 +35,13 @@ test.describe("UnderCover Claims Pilot", () => {
         threadId: "e2e-1",
       },
     });
+    for (const amount of [0.0012, 0.0003]) {
+      const costResp = await request.post(
+        `${API}/api/claims/CLM-1001/model-costs`,
+        { data: { amount } },
+      );
+      expect(costResp.status()).toBe(204);
+    }
     const payResp = await request.post(`${API}/api/claims/CLM-1001/payments`, {
       data: { amount: 420.0 },
     });
@@ -43,6 +50,8 @@ test.describe("UnderCover Claims Pilot", () => {
     await page.goto("/");
     const clm1001Row = page.locator("tbody tr", { hasText: "CLM-1001" });
     await expect(clm1001Row).toContainText("Approved");
+    await expect(clm1001Row).toContainText("Correct");
+    await expect(clm1001Row).toContainText("$0.0015");
     await clm1001Row.click();
 
     await expect(page).toHaveURL(/\/claims\/CLM-1001$/);
@@ -53,6 +62,8 @@ test.describe("UnderCover Claims Pilot", () => {
     await expect(page.getByText("Section 4.2")).toBeVisible();
     await expect(page.getByTestId("payment-info")).toContainText("$420.00");
     await expect(page.getByText("get_claim(CLM-1001)")).toBeVisible();
+    await expect(page.getByTestId("model-cost")).toHaveText("$0.0015");
+    await expect(page.getByTestId("evaluation")).toContainText("Correct");
   });
 
   test("over-limit approval waits for sign-off, refuses payment, and signs off as Dana Whitfield", async ({
@@ -82,6 +93,8 @@ test.describe("UnderCover Claims Pilot", () => {
 
     await page.goto("/claims/CLM-1003");
     await expect(page.getByText("Waiting for sign-off")).toBeVisible();
+    await expect(page.getByTestId("evaluation")).toContainText("Incorrect");
+    await expect(page.getByTestId("evaluation")).toContainText("$3,750.00");
 
     await page.getByLabel("Handler").selectOption("HND-01");
     await page.getByRole("button", { name: "Sign off" }).click();

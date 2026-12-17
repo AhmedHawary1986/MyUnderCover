@@ -96,6 +96,7 @@ public class UnderCoverDbContext(DbContextOptions<UnderCoverDbContext> options) 
         {
             e.HasKey(x => x.ClaimId);
             e.Property(x => x.AmountClaimed).HasPrecision(18, 2);
+            e.Property(x => x.ModelCost).HasPrecision(18, 10);
             e.Property(x => x.Items)
                 .HasConversion(
                     v => JsonSerializer.Serialize(v, JsonOptions),
