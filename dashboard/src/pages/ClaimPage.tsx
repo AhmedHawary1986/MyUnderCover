@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { Link, useParams } from "react-router-dom";
 import { EvaluationBadge } from "../EvaluationBadge";
+import { ModelsUsed } from "../ModelsUsed";
 import {
   type ClaimDetail,
   type ClaimEvaluation,
@@ -8,12 +9,12 @@ import {
   type PolicyDetail,
   formatClaimType,
   formatDecision,
+  formatDuration,
   formatModelCost,
   formatStatus,
   formatUsd,
   getClaim,
   getPolicy,
-  listEvaluations,
   listHandlers,
   signOffClaim,
 } from "../api";
@@ -29,10 +30,15 @@ function agentMayBeWorking(claim: ClaimDetail): boolean {
   );
 }
 
-export function ClaimPage() {
+export function ClaimPage({
+  evaluations,
+  onDecided,
+}: {
+  evaluations: ClaimEvaluation[];
+  onDecided: () => void;
+}) {
   const { claimId } = useParams<{ claimId: string }>();
   const [claim, setClaim] = useState<ClaimDetail | null>(null);
-  const [evaluation, setEvaluation] = useState<ClaimEvaluation>();
   const [policy, setPolicy] = useState<PolicyDetail | null>(null);
   const [handlers, setHandlers] = useState<HandlerInfo[]>([]);
   const [selectedHandler, setSelectedHandler] = useState<string>("");
@@ -70,11 +76,10 @@ export function ClaimPage() {
 
   const decidedAt = claim?.decision?.decidedAt;
   useEffect(() => {
-    if (!decidedAt) return;
-    listEvaluations()
-      .then((list) => setEvaluation(list.find((e) => e.claimId === claimId)))
-      .catch(() => undefined);
-  }, [claimId, decidedAt]);
+    if (decidedAt) onDecided();
+  }, [decidedAt, onDecided]);
+
+  const evaluation = evaluations.find((e) => e.claimId === claimId);
 
   async function handleSignOff() {
     if (!claimId || !selectedHandler) return;
@@ -270,10 +275,19 @@ export function ClaimPage() {
 
           <section className="panel">
             <h3>Agent check</h3>
+            <div data-testid="models-used">
+              <ModelsUsed models={claim.modelsUsed} />
+            </div>
             <p>
               Model cost:{" "}
               <span className="mono" data-testid="model-cost">
                 {formatModelCost(claim.modelCost)}
+              </span>
+            </p>
+            <p>
+              LLM time:{" "}
+              <span className="mono" data-testid="model-duration">
+                {formatDuration(claim.modelDurationMs)}
               </span>
             </p>
             <div data-testid="evaluation">

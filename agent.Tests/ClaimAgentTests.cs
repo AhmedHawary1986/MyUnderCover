@@ -20,6 +20,7 @@ public class ClaimAgentTests
             requests.Add((method, path, body));
             return (method, path) switch
             {
+                ("POST", "/api/model-runs") => (HttpStatusCode.Created, """{"modelRunId":7}"""),
                 ("POST", "/api/claims/CLM-1001/start") => (HttpStatusCode.OK, """{"claimId":"CLM-1001","status":"in_progress"}"""),
                 ("GET", "/api/agent/instructions") => (HttpStatusCode.OK, "Follow the policy wording."),
                 ("GET", "/api/policy-wording") => (HttpStatusCode.OK, "Section 4.2 Trip Delay."),
@@ -57,13 +58,14 @@ public class ClaimAgentTests
         ]);
 
         using var httpClient = new HttpClient(handler) { BaseAddress = new Uri("http://localhost:5000") };
-        var agent = new ClaimAgent(httpClient, chatClient);
+        var agent = new ClaimAgent(httpClient, chatClient, "test/model");
 
         var result = await agent.RunAsync("CLM-1001", "thread-1");
 
         Assert.Equal("CLM-1001 | approve | $420.00 | decided", result.FormatLine());
-        Assert.Contains(requests, r => r.Method == "POST" && r.Path == "/api/claims/CLM-1001/start");
-        Assert.Contains(requests, r => r.Method == "POST" && r.Path == "/api/claims/CLM-1001/decision");
+        Assert.Contains(requests, r => r.Method == "POST" && r.Path == "/api/model-runs" && r.Body.Contains("\"model\":\"test/model\""));
+        Assert.Contains(requests, r => r.Method == "POST" && r.Path == "/api/claims/CLM-1001/start" && r.Body.Contains("\"modelRunId\":7"));
+        Assert.Contains(requests, r => r.Method == "POST" && r.Path == "/api/claims/CLM-1001/decision" && r.Body.Contains("\"decision\":\"approve\""));
         Assert.Contains(requests, r => r.Method == "POST" && r.Path == "/api/claims/CLM-1001/payments");
         Assert.Equal(10, requests.Count(r => r.Path == "/api/claims/CLM-1001/steps"));
         Assert.Contains("Follow the policy wording.", chatClient.CapturedSystemPrompt);
@@ -77,6 +79,7 @@ public class ClaimAgentTests
         var handler = new ScriptedHttpHandler(async (method, path, _) =>
             (method, path) switch
             {
+                ("POST", "/api/model-runs") => (HttpStatusCode.Created, """{"modelRunId":7}"""),
                 ("POST", "/api/claims/CLM-1003/start") => (HttpStatusCode.OK, "{}"),
                 ("GET", "/api/agent/instructions") => (HttpStatusCode.OK, "Instructions"),
                 ("GET", "/api/policy-wording") => (HttpStatusCode.OK, "Wording"),
@@ -96,7 +99,7 @@ public class ClaimAgentTests
         ]);
 
         using var httpClient = new HttpClient(handler) { BaseAddress = new Uri("http://localhost:5000") };
-        var agent = new ClaimAgent(httpClient, chatClient);
+        var agent = new ClaimAgent(httpClient, chatClient, "test/model");
 
         var result = await agent.RunAsync("CLM-1003", "thread-3");
 
@@ -105,9 +108,10 @@ public class ClaimAgentTests
     }
 
     [Fact]
-    public async Task RunQueueAsync_WorksOnlyWaitingClaimsInOrderWithUniqueThreadIds()
+    public async Task RunQueueAsync_WorksOnlyWaitingClaimsInOrderInOneModelRunWithUniqueThreadIds()
     {
-        var started = new List<(string ClaimId, string ThreadId)>();
+        var started = new List<(string ClaimId, string ThreadId, int ModelRunId)>();
+        var runsStarted = 0;
         var handler = new ScriptedHttpHandler(async (method, path, body) =>
         {
             if (method == "GET" && path == "/api/claims")
@@ -121,11 +125,19 @@ public class ClaimAgentTests
                 """);
             }
 
+            if (path == "/api/model-runs")
+            {
+                return (HttpStatusCode.Created, $$"""{"modelRunId":{{++runsStarted}}}""");
+            }
+
             if (method == "POST" && path.EndsWith("/start"))
             {
                 var claimId = path.Split('/')[3];
                 using var doc = JsonDocument.Parse(body);
-                started.Add((claimId, doc.RootElement.GetProperty("threadId").GetString()!));
+                started.Add((
+                    claimId,
+                    doc.RootElement.GetProperty("threadId").GetString()!,
+                    doc.RootElement.GetProperty("modelRunId").GetInt32()));
                 return (HttpStatusCode.OK, "{}");
             }
 
@@ -145,25 +157,49 @@ public class ClaimAgentTests
 
         var threadCounter = 0;
         using var httpClient = new HttpClient(handler) { BaseAddress = new Uri("http://localhost:5000") };
-        var agent = new ClaimAgent(httpClient, chatClient);
+        var agent = new ClaimAgent(httpClient, chatClient, "test/model");
 
         var results = await agent.RunQueueAsync(() => $"thread-{++threadCounter}");
 
         Assert.Equal(2, results.Count);
         Assert.Equal(["CLM-1002", "CLM-1003"], started.Select(s => s.ClaimId).ToList());
         Assert.Equal(["thread-1", "thread-2"], started.Select(s => s.ThreadId).ToList());
+        Assert.Equal([1, 1], started.Select(s => s.ModelRunId).ToList());
+        Assert.Equal(1, runsStarted);
     }
 
     [Fact]
-    public async Task RunAsync_RecordsTheCostOpenRouterReportsForEachModelCall()
+    public async Task RunQueueAsync_LogsNoModelRunWhenNothingIsWaiting()
     {
-        var costs = new List<decimal>();
+        var paths = new List<string>();
+        var handler = new ScriptedHttpHandler(async (_, path, _) =>
+        {
+            paths.Add(path);
+            return (HttpStatusCode.OK, "[]");
+        });
+        using var httpClient = new HttpClient(handler) { BaseAddress = new Uri("http://localhost:5000") };
+
+        Assert.Empty(await new ClaimAgent(httpClient, new ScriptedChatClient([]), "test/model").RunQueueAsync());
+
+        Assert.Equal(["/api/claims"], paths);
+    }
+
+    [Fact]
+    public async Task RunAsync_UsesStrictToolsAndRecordsEachModelCall()
+    {
+        var calls = new List<(string?, string?, decimal)>();
+        var durations = new List<long>();
         var backend = new ScriptedHttpHandler(async (method, path, body) =>
         {
-            if (path == "/api/claims/CLM-1001/model-costs")
+            if (path == "/api/claims/CLM-1001/model-calls")
             {
                 using var doc = JsonDocument.Parse(body);
-                costs.Add(doc.RootElement.GetProperty("amount").GetDecimal());
+                var call = doc.RootElement;
+                calls.Add((
+                    call.GetProperty("model").GetString(),
+                    call.GetProperty("provider").GetString(),
+                    call.GetProperty("cost").GetDecimal()));
+                durations.Add(call.GetProperty("durationMs").GetInt64());
             }
 
             return (HttpStatusCode.OK, "{}");
@@ -171,10 +207,16 @@ public class ClaimAgentTests
 
         var replies = new Queue<string>(
         [
-            """{"id":"1","object":"chat.completion","created":1,"model":"m","choices":[{"index":0,"finish_reason":"tool_calls","message":{"role":"assistant","content":null,"tool_calls":[{"id":"c1","type":"function","function":{"name":"get_claim","arguments":"{\"id\":\"CLM-1001\"}"}}]}}],"usage":{"prompt_tokens":10,"completion_tokens":5,"total_tokens":15,"cost":0.0012}}""",
-            """{"id":"2","object":"chat.completion","created":1,"model":"m","choices":[{"index":0,"finish_reason":"stop","message":{"role":"assistant","content":"Done."}}],"usage":{"prompt_tokens":10,"completion_tokens":5,"total_tokens":15,"cost":3.4e-05}}""",
+            """{"id":"1","object":"chat.completion","created":1,"model":"openai/gpt-6-luna","provider":"OpenAI","choices":[{"index":0,"finish_reason":"tool_calls","message":{"role":"assistant","content":null,"tool_calls":[{"id":"c1","type":"function","function":{"name":"get_claim","arguments":"{\"id\":\"CLM-1001\"}"}}]}}],"usage":{"prompt_tokens":10,"completion_tokens":5,"total_tokens":15,"cost":0.0012}}""",
+            """{"id":"2","object":"chat.completion","created":1,"model":"openai/gpt-6-luna","provider":"OpenAI","choices":[{"index":0,"finish_reason":"stop","message":{"role":"assistant","content":"Done."}}],"usage":{"prompt_tokens":10,"completion_tokens":5,"total_tokens":15,"cost":3.4e-05}}""",
         ]);
-        var openRouter = new ScriptedHttpHandler(async (_, _, _) => (HttpStatusCode.OK, replies.Dequeue()));
+        var modelRequest = string.Empty;
+        var openRouter = new ScriptedHttpHandler(async (_, _, body) =>
+        {
+            modelRequest = body;
+            await Task.Delay(50);
+            return (HttpStatusCode.OK, replies.Dequeue());
+        });
 
         using var modelHttp = new HttpClient(openRouter);
         var openAi = new OpenAIClient(new ApiKeyCredential("test"), new OpenAIClientOptions
@@ -185,9 +227,27 @@ public class ClaimAgentTests
         using var httpClient = new HttpClient(backend) { BaseAddress = new Uri("http://localhost:5000") };
         using var chatClient = openAi.GetChatClient("m").AsIChatClient();
 
-        await new ClaimAgent(httpClient, chatClient).RunAsync("CLM-1001", "thread-1");
+        await new ClaimAgent(httpClient, chatClient, "test/model").RunAsync("CLM-1001", "thread-1");
 
-        Assert.Equal([0.0012m, 0.000034m], costs);
+        Assert.Equal([("openai/gpt-6-luna", "OpenAI", 0.0012m), ("openai/gpt-6-luna", "OpenAI", 0.000034m)], calls);
+        Assert.All(durations, d => Assert.InRange(d, 40, 30_000));
+
+        using var sent = JsonDocument.Parse(modelRequest);
+        Assert.True(sent.RootElement.GetProperty("provider").GetProperty("require_parameters").GetBoolean());
+        var tools = sent.RootElement.GetProperty("tools").EnumerateArray().Select(t => t.GetProperty("function")).ToList();
+        Assert.Equal(5, tools.Count);
+        Assert.All(tools, t =>
+        {
+            Assert.True(t.GetProperty("strict").GetBoolean());
+            var parameters = t.GetProperty("parameters");
+            Assert.False(parameters.GetProperty("additionalProperties").GetBoolean());
+            Assert.Equal(
+                parameters.GetProperty("properties").EnumerateObject().Select(p => p.Name),
+                parameters.GetProperty("required").EnumerateArray().Select(p => p.GetString()));
+        });
+        var decision = tools.Single(t => t.GetProperty("name").GetString() == "record_decision")
+            .GetProperty("parameters").GetProperty("properties").GetProperty("decision");
+        Assert.Equal(["approve", "decline", "refer"], decision.GetProperty("enum").EnumerateArray().Select(v => v.GetString()));
     }
 
     [Fact]
@@ -209,7 +269,7 @@ public class ClaimAgentTests
         ]);
         using var httpClient = new HttpClient(handler) { BaseAddress = new Uri("http://localhost:5000") };
 
-        await new ClaimAgent(httpClient, chatClient).RunAsync("CLM-1001", "thread-1");
+        await new ClaimAgent(httpClient, chatClient, "test/model").RunAsync("CLM-1001", "thread-1");
 
         Assert.DoesNotContain("/api/evaluations", paths);
     }

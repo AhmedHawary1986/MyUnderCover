@@ -3,7 +3,9 @@ import { expect, test } from "@playwright/test";
 const API = "http://localhost:5000";
 
 test.describe("UnderCover Claims Pilot", () => {
-  test("queue shows 25 waiting claims with CLM-1001 first", async ({ page }) => {
+  test("queue shows 25 waiting claims with CLM-1001 first", async ({
+    page,
+  }) => {
     await page.goto("/");
     const rows = page.locator("tbody tr");
     await expect(rows).toHaveCount(25);
@@ -15,8 +17,12 @@ test.describe("UnderCover Claims Pilot", () => {
     page,
     request,
   }) => {
+    const run = await request.post(`${API}/api/model-runs`, {
+      data: { model: "openai/gpt-6-luna" },
+    });
+    const { modelRunId } = await run.json();
     await request.post(`${API}/api/claims/CLM-1001/start`, {
-      data: { threadId: "e2e-1" },
+      data: { threadId: "e2e-1", modelRunId },
     });
     await request.post(`${API}/api/claims/CLM-1001/steps`, {
       data: {
@@ -35,10 +41,17 @@ test.describe("UnderCover Claims Pilot", () => {
         threadId: "e2e-1",
       },
     });
-    for (const amount of [0.0012, 0.0003]) {
+    for (const cost of [0.0012, 0.0003]) {
       const costResp = await request.post(
-        `${API}/api/claims/CLM-1001/model-costs`,
-        { data: { amount } },
+        `${API}/api/claims/CLM-1001/model-calls`,
+        {
+          data: {
+            model: "openai/gpt-6-luna",
+            provider: "OpenAI",
+            cost,
+            durationMs: 2100,
+          },
+        },
       );
       expect(costResp.status()).toBe(204);
     }
@@ -52,6 +65,10 @@ test.describe("UnderCover Claims Pilot", () => {
     await expect(clm1001Row).toContainText("Approved");
     await expect(clm1001Row).toContainText("Correct");
     await expect(clm1001Row).toContainText("$0.0015");
+    await expect(clm1001Row).toContainText("4.2 s");
+    await expect(page.getByTestId("score")).toHaveText(
+      "Correct claims: 1Wrong claims: 0",
+    );
     await clm1001Row.click();
 
     await expect(page).toHaveURL(/\/claims\/CLM-1001$/);
@@ -63,7 +80,11 @@ test.describe("UnderCover Claims Pilot", () => {
     await expect(page.getByTestId("payment-info")).toContainText("$420.00");
     await expect(page.getByText("get_claim(CLM-1001)")).toBeVisible();
     await expect(page.getByTestId("model-cost")).toHaveText("$0.0015");
+    await expect(page.getByTestId("model-duration")).toHaveText("4.2 s");
     await expect(page.getByTestId("evaluation")).toContainText("Correct");
+    await expect(page.getByTestId("models-used")).toHaveText(
+      "openai/gpt-6-lunaProvider: OpenAI",
+    );
   });
 
   test("over-limit approval waits for sign-off, refuses payment, and signs off as Dana Whitfield", async ({
@@ -90,6 +111,15 @@ test.describe("UnderCover Claims Pilot", () => {
       },
     );
     expect(refusedPay.status()).toBe(409);
+
+    await page.goto("/");
+    const clm1003Row = page.locator("tbody tr", { hasText: "CLM-1003" });
+    await expect(clm1003Row).toContainText(
+      "Approved$1,450.00Approved$3,750.00Incorrect",
+    );
+    await expect(page.getByTestId("score")).toHaveText(
+      "Correct claims: 1Wrong claims: 1",
+    );
 
     await page.goto("/claims/CLM-1003");
     await expect(page.getByText("Waiting for sign-off")).toBeVisible();

@@ -1,3 +1,8 @@
+export interface ModelUse {
+  model: string;
+  provider: string;
+}
+
 export interface ClaimQueueItem {
   claimId: string;
   customerName: string;
@@ -5,12 +10,15 @@ export interface ClaimQueueItem {
   amountClaimed: number;
   status: string;
   decision: string | null;
+  payout: number | null;
   modelCost: number | null;
+  modelDurationMs: number | null;
+  modelsUsed: ModelUse[];
 }
 
 export interface ClaimEvaluation {
   claimId: string;
-  correct: boolean;
+  correct: boolean | null;
   expectedDecision: string;
   expectedPayout: number;
 }
@@ -73,6 +81,8 @@ export interface ClaimDetail {
   payment: ClaimPayment | null;
   steps: ClaimStep[];
   modelCost: number | null;
+  modelDurationMs: number | null;
+  modelsUsed: ModelUse[];
 }
 
 export interface PolicyDetail {
@@ -126,6 +136,10 @@ const modelCostFormatter = new Intl.NumberFormat("en-US", {
 
 export function formatModelCost(cost: number | null): string {
   return cost === null ? "—" : modelCostFormatter.format(cost);
+}
+
+export function formatDuration(durationMs: number | null): string {
+  return durationMs === null ? "—" : `${(durationMs / 1000).toFixed(1)} s`;
 }
 
 export function formatStatus(status: string): string {

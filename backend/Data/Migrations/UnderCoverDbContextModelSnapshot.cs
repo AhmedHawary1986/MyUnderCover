@@ -84,6 +84,16 @@ namespace UnderCover.Backend.Data.Migrations
                         .HasPrecision(18, 10)
                         .HasColumnType("decimal(18,10)");
 
+                    b.Property<long?>("ModelDurationMs")
+                        .HasColumnType("bigint");
+
+                    b.Property<int?>("ModelRunId")
+                        .HasColumnType("int");
+
+                    b.Property<string>("ModelsUsed")
+                        .IsRequired()
+                        .HasColumnType("nvarchar(max)");
+
                     b.Property<string>("PolicyId")
                         .IsRequired()
                         .HasColumnType("nvarchar(450)");
@@ -110,6 +120,8 @@ namespace UnderCover.Backend.Data.Migrations
                     b.HasKey("ClaimId");
 
                     b.HasIndex("CustomerId");
+
+                    b.HasIndex("ModelRunId");
 
                     b.HasIndex("PolicyId");
 
@@ -336,6 +348,39 @@ namespace UnderCover.Backend.Data.Migrations
                     b.ToTable("Handlers");
                 });
 
+            modelBuilder.Entity("UnderCover.Backend.Models.ModelRun", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("int");
+
+                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<int>("Id"));
+
+                    b.Property<int>("CorrectClaims")
+                        .HasColumnType("int");
+
+                    b.Property<int>("DecidedClaims")
+                        .HasColumnType("int");
+
+                    b.Property<string>("Model")
+                        .IsRequired()
+                        .HasColumnType("nvarchar(max)");
+
+                    b.Property<DateTimeOffset>("StartedAt")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<decimal>("TotalCost")
+                        .HasPrecision(18, 10)
+                        .HasColumnType("decimal(18,10)");
+
+                    b.Property<long>("TotalDurationMs")
+                        .HasColumnType("bigint");
+
+                    b.HasKey("Id");
+
+                    b.ToTable("ModelRuns");
+                });
+
             modelBuilder.Entity("UnderCover.Backend.Models.Plan", b =>
                 {
                     b.Property<string>("PlanId")
@@ -442,6 +487,11 @@ namespace UnderCover.Backend.Data.Migrations
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
 
+                    b.HasOne("UnderCover.Backend.Models.ModelRun", "ModelRun")
+                        .WithMany()
+                        .HasForeignKey("ModelRunId")
+                        .OnDelete(DeleteBehavior.SetNull);
+
                     b.HasOne("UnderCover.Backend.Models.Policy", "Policy")
                         .WithMany()
                         .HasForeignKey("PolicyId")
@@ -449,6 +499,8 @@ namespace UnderCover.Backend.Data.Migrations
                         .IsRequired();
 
                     b.Navigation("Customer");
+
+                    b.Navigation("ModelRun");
 
                     b.Navigation("Policy");
                 });

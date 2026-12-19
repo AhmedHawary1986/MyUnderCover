@@ -2,7 +2,10 @@ using System.Text.Json;
 
 namespace UnderCover.Backend.Data;
 
-public sealed record HandlerAnswer(string ClaimId, string Decision, decimal Payout);
+public sealed record HandlerAnswer(string ClaimId, string Decision, decimal Payout)
+{
+    public bool Matches(string decision, decimal payout) => Decision == decision && Payout == payout;
+}
 
 public static class AnswerKey
 {

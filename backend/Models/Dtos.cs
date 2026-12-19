@@ -7,11 +7,14 @@ public sealed record ClaimQueueItemDto(
     decimal AmountClaimed,
     string Status,
     string? Decision,
-    decimal? ModelCost);
+    decimal? Payout,
+    decimal? ModelCost,
+    long? ModelDurationMs,
+    List<ModelUse> ModelsUsed);
 
 public sealed record ClaimEvaluationDto(
     string ClaimId,
-    bool Correct,
+    bool? Correct,
     string ExpectedDecision,
     decimal ExpectedPayout);
 
@@ -57,7 +60,9 @@ public sealed record ClaimDetailDto(
     ClaimDecisionDto? Decision,
     ClaimPaymentDto? Payment,
     List<ClaimStepDto> Steps,
-    decimal? ModelCost);
+    decimal? ModelCost,
+    long? ModelDurationMs,
+    List<ModelUse> ModelsUsed);
 
 public sealed record PlanDto(
     string PlanId,
@@ -103,7 +108,11 @@ public sealed record HandlerDto(
     string Role,
     bool CanApproveOverLimit);
 
-public sealed record StartClaimRequest(string ThreadId);
+public sealed record StartModelRunRequest(string Model);
+
+public sealed record ModelRunDto(int ModelRunId);
+
+public sealed record StartClaimRequest(string ThreadId, int? ModelRunId = null);
 
 public sealed record RecordStepRequest(string ThreadId, string Kind, string Text);
 
@@ -115,7 +124,7 @@ public sealed record RecordDecisionRequest(
     string PolicySection,
     string ThreadId);
 
-public sealed record RecordModelCostRequest(decimal Amount);
+public sealed record RecordModelCallRequest(string Model, string Provider, decimal Cost, long DurationMs);
 
 public sealed record PayClaimRequest(decimal Amount);
 

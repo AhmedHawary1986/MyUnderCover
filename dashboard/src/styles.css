@@ -210,6 +210,26 @@ a {
   color: #ffffff;
 }
 
+.model-name {
+  font-size: 0.8rem;
+  white-space: nowrap;
+}
+
+.model-provider {
+  font-size: 0.8rem;
+  color: var(--ink-muted);
+}
+
+.payout {
+  font-size: 0.8rem;
+}
+
+.score {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+
 .muted-dash {
   color: var(--ink-muted);
 }

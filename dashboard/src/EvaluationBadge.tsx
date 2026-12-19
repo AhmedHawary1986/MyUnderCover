@@ -5,7 +5,7 @@ export function EvaluationBadge({
 }: {
   evaluation: ClaimEvaluation | undefined;
 }) {
-  if (!evaluation) {
+  if (!evaluation || evaluation.correct === null) {
     return <span className="muted-dash">—</span>;
   }
   return evaluation.correct ? (

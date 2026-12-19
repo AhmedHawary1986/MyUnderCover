@@ -1,5 +1,8 @@
 using System.Net;
 using System.Net.Http.Json;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
+using UnderCover.Backend.Data;
 using UnderCover.Backend.Models;
 using Xunit;
 
@@ -8,29 +11,80 @@ namespace UnderCover.Backend.Tests;
 public class WorkflowApiTests(UnderCoverApiFactory factory) : IClassFixture<UnderCoverApiFactory>
 {
     [Fact]
-    public async Task ModelCosts_AddUpOnTheClaim()
+    public async Task ModelCalls_AddUpCostAndListEachModelAndProviderOnce()
     {
         var client = factory.CreateClient();
 
         var before = await client.GetFromJsonAsync<ClaimDetailDto>("/api/claims/CLM-1025");
         Assert.Null(before!.ModelCost);
 
-        foreach (var amount in new[] { 0.0012m, 0.00034m })
+        Assert.Empty(before.ModelsUsed);
+
+        foreach (var call in new[]
         {
-            var resp = await client.PostAsJsonAsync("/api/claims/CLM-1025/model-costs", new RecordModelCostRequest(amount));
+            new RecordModelCallRequest("openai/gpt-6-luna", "OpenAI", 0.0012m, 1500),
+            new RecordModelCallRequest("openai/gpt-6-luna", "OpenAI", 0.0003m, 700),
+            new RecordModelCallRequest("openai/gpt-6-luna", "Google", 0.00004m, 34),
+        })
+        {
+            var resp = await client.PostAsJsonAsync("/api/claims/CLM-1025/model-calls", call);
             Assert.Equal(HttpStatusCode.NoContent, resp.StatusCode);
         }
 
         var after = await client.GetFromJsonAsync<ClaimDetailDto>("/api/claims/CLM-1025");
         Assert.Equal(0.00154m, after!.ModelCost);
+        Assert.Equal(2234, after.ModelDurationMs);
+        Assert.Equal([new ModelUse("openai/gpt-6-luna", "OpenAI"), new ModelUse("openai/gpt-6-luna", "Google")], after.ModelsUsed);
 
         var queue = await client.GetFromJsonAsync<List<ClaimQueueItemDto>>("/api/claims");
-        Assert.Equal(0.00154m, queue!.Single(c => c.ClaimId == "CLM-1025").ModelCost);
+        var queued = queue!.Single(c => c.ClaimId == "CLM-1025");
+        Assert.Equal(0.00154m, queued.ModelCost);
+        Assert.Equal(2234, queued.ModelDurationMs);
 
-        var negative = await client.PostAsJsonAsync("/api/claims/CLM-1025/model-costs", new RecordModelCostRequest(-1m));
+        var negative = await client.PostAsJsonAsync("/api/claims/CLM-1025/model-calls", new RecordModelCallRequest("m", "p", -1m, 1));
         Assert.Equal(HttpStatusCode.BadRequest, negative.StatusCode);
-        var unknown = await client.PostAsJsonAsync("/api/claims/CLM-9999/model-costs", new RecordModelCostRequest(1m));
+        var negativeTime = await client.PostAsJsonAsync("/api/claims/CLM-1025/model-calls", new RecordModelCallRequest("m", "p", 1m, -1));
+        Assert.Equal(HttpStatusCode.BadRequest, negativeTime.StatusCode);
+        var unknown = await client.PostAsJsonAsync("/api/claims/CLM-9999/model-calls", new RecordModelCallRequest("m", "p", 1m, 1));
         Assert.Equal(HttpStatusCode.NotFound, unknown.StatusCode);
+    }
+
+    [Fact]
+    public async Task ModelRun_LogsTotalCostTimeAndCorrectClaimsPerRun()
+    {
+        var client = factory.CreateClient();
+
+        var first = await StartRunAsync(client, "model-a");
+        await WorkAsync(client, first, "CLM-1020", "approve", 240m);
+        await WorkAsync(client, first, "CLM-1021", "approve", 1m);
+        await WorkAsync(client, first, "CLM-1022", "refer", 0m);
+        var second = await StartRunAsync(client, "model-b");
+        await WorkAsync(client, second, "CLM-1023", "refer", 0m);
+
+        using var scope = factory.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<UnderCoverDbContext>();
+        var runs = await db.ModelRuns.OrderBy(r => r.Id).ToListAsync();
+        Assert.Equal(
+            [("model-a", 0.006m, 3000L, 3, 1), ("model-b", 0.002m, 1000L, 1, 1)],
+            runs.Select(r => (r.Model, r.TotalCost, r.TotalDurationMs, r.DecidedClaims, r.CorrectClaims)));
+
+        Assert.Equal(HttpStatusCode.BadRequest, (await client.PostAsJsonAsync("/api/model-runs", new StartModelRunRequest(""))).StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, (await client.PostAsJsonAsync("/api/claims/CLM-1024/start", new StartClaimRequest("t", 9999))).StatusCode);
+    }
+
+    private static async Task<int> StartRunAsync(HttpClient client, string model)
+    {
+        var response = await client.PostAsJsonAsync("/api/model-runs", new StartModelRunRequest(model));
+        Assert.Equal(HttpStatusCode.Created, response.StatusCode);
+        return (await response.Content.ReadFromJsonAsync<ModelRunDto>())!.ModelRunId;
+    }
+
+    private static async Task WorkAsync(HttpClient client, int modelRunId, string claimId, string decision, decimal payout)
+    {
+        (await client.PostAsJsonAsync($"/api/claims/{claimId}/start", new StartClaimRequest("t", modelRunId))).EnsureSuccessStatusCode();
+        (await client.PostAsJsonAsync($"/api/claims/{claimId}/model-calls", new RecordModelCallRequest("m", "p", 0.001m, 400))).EnsureSuccessStatusCode();
+        (await client.PostAsJsonAsync($"/api/claims/{claimId}/decision", new RecordDecisionRequest(decision, payout, "c", "r", "s", "t"))).EnsureSuccessStatusCode();
+        (await client.PostAsJsonAsync($"/api/claims/{claimId}/model-calls", new RecordModelCallRequest("m", "p", 0.001m, 600))).EnsureSuccessStatusCode();
     }
 
     [Fact]
@@ -75,6 +129,7 @@ public class WorkflowApiTests(UnderCoverApiFactory factory) : IClassFixture<Unde
         Assert.NotNull(queue);
         var queued = Assert.Single(queue, c => c.ClaimId == "CLM-1001");
         Assert.Equal("approve", queued.Decision);
+        Assert.Equal(420.00m, queued.Payout);
     }
 
     [Fact]
