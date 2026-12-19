@@ -28,7 +28,7 @@ export function QueuePage({
 }) {
   const navigate = useNavigate();
   const [claims, setClaims] = useState<ClaimQueueItem[]>([]);
-  const [run, setRun] = useState<CurrentRun | null>(null);
+  const [run, setRun] = useState<CurrentRun | null>();
   const [failed, setFailed] = useState(false);
 
   useEffect(() => {
@@ -60,7 +60,7 @@ export function QueuePage({
 
   return (
     <>
-      <RunPanel run={run} />
+      {run !== undefined && <RunPanel run={run} />}
       <section className="panel">
         <h2>Claims queue</h2>
         <div className="table-wrap">

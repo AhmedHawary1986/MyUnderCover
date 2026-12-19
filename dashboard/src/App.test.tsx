@@ -191,6 +191,7 @@ describe("Current run", () => {
   it("says so when there is no run yet, and when the queue cannot be loaded", async () => {
     stubApi({ "/api/claims": () => [], "/api/evaluations": () => [] });
     renderAt("/");
+    expect(screen.queryByText(/No run yet/)).toBeNull();
     await waitFor(() => expect(screen.getByText(/No run yet/)).toBeTruthy());
     cleanup();
 

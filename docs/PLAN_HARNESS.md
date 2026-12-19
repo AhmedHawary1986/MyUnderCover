@@ -173,12 +173,12 @@ Success criteria:
 
 Success criteria:
 
-- [ ] The Playwright tests above pass
-- [ ] The live run works five claims on the default model on its own, prints a summary, and leaves 20 claims waiting and none `in_progress`
-- [ ] During that run, the dashboard shows the list filling in and being ticked off, and each of the five claims shows its steps and the sections read
-- [ ] `ModelRuns` shows the trial's cost, time and number of correct claims, and these are reported with the results
-- [ ] `docs/SPEC.md`, `docs/TECH_STACK.md` and `docs/STATUS.md` describe the product as it now is
-- [ ] `npm run check` passes
+- [x] The Playwright tests above pass
+- [x] The live run works five claims on the default model on its own, prints a summary, and leaves 20 claims waiting and none `in_progress`
+- [x] During that run, the dashboard shows the list filling in and being ticked off, and each of the five claims shows its steps and the sections read
+- [x] `ModelRuns` shows the trial's cost, time and number of correct claims, and these are reported with the results
+- [x] `docs/SPEC.md`, `docs/TECH_STACK.md` and `docs/STATUS.md` describe the product as it now is
+- [x] `npm run check` passes
 
 ## To confirm at review
 

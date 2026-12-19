@@ -32,7 +32,7 @@ Write plans that can be reviewed: say what each phase builds and why you chose t
 
 Each build goes in two steps, with review in between. First a request like "Please plan the pilot", which writes `docs/PLAN.md`, then "Please implement the plan for the pilot". Future briefs go in `docs/<NAME>.md` with plans in `docs/PLAN_<NAME>.md`.
 
-The pilot's agent runs from the command line: `dotnet run --project agent` works every waiting claim in queue order, and `dotnet run --project agent -- CLM-1001` works one claim. Both go in `docs/STATUS.md` with the other commands.
+The agent runs from the command line: `dotnet run --project agent` works every waiting claim in the order the agent chooses, `dotnet run --project agent -- --cap 5` works at most five and leaves the rest waiting, and `dotnet run --project agent -- CLM-1001` works one claim. All three go in `docs/STATUS.md` with the other commands.
 
 - Build only what the documents in `docs/` ask for. Don't build ahead for a later phase.
 - Never modify anything in the original Python reference project (`D:\Learn\AgenticAI\undercover`).
