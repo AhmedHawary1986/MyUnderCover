@@ -21,6 +21,7 @@ public class ClaimAgentTests
             return (method, path) switch
             {
                 ("POST", "/api/model-runs") => (HttpStatusCode.Created, """{"modelRunId":7}"""),
+                ("POST", "/api/model-runs/7/todos") => (HttpStatusCode.Created, "[]"),
                 ("POST", "/api/claims/CLM-1001/start") => (HttpStatusCode.OK, """{"claimId":"CLM-1001","status":"in_progress"}"""),
                 ("GET", "/api/agent/instructions") => (HttpStatusCode.OK, "Follow the policy wording."),
                 ("GET", "/api/policy-wording") => (HttpStatusCode.OK, "Section 4.2 Trip Delay."),
@@ -80,6 +81,7 @@ public class ClaimAgentTests
             (method, path) switch
             {
                 ("POST", "/api/model-runs") => (HttpStatusCode.Created, """{"modelRunId":7}"""),
+                ("POST", "/api/model-runs/7/todos") => (HttpStatusCode.Created, "[]"),
                 ("POST", "/api/claims/CLM-1003/start") => (HttpStatusCode.OK, "{}"),
                 ("GET", "/api/agent/instructions") => (HttpStatusCode.OK, "Instructions"),
                 ("GET", "/api/policy-wording") => (HttpStatusCode.OK, "Wording"),

@@ -71,14 +71,17 @@ public class ClaimAgent(HttpClient httpClient, IChatClient chatClient, string mo
         string claimId,
         string threadId,
         CancellationToken cancellationToken = default) =>
-        await WorkClaimAsync(claimId, threadId, await StartModelRunAsync(cancellationToken), cancellationToken);
+        await WorkClaimAsync(claimId, threadId, await StartModelRunAsync([claimId], cancellationToken), cancellationToken);
 
-    private async Task<int> StartModelRunAsync(CancellationToken cancellationToken)
+    private async Task<int> StartModelRunAsync(IEnumerable<string> claimIds, CancellationToken cancellationToken)
     {
-        var response = await httpClient.PostAsJsonAsync("/api/model-runs", new { model = modelName }, cancellationToken);
+        var response = await httpClient.PostAsJsonAsync("/api/model-runs", new { model = modelName, cap = (int?)null }, cancellationToken);
         response.EnsureSuccessStatusCode();
         var run = await response.Content.ReadFromJsonAsync<ModelRun>(WebJson, cancellationToken);
-        return run!.ModelRunId;
+        var items = claimIds.Select(id => new { text = $"Work claim {id}", claimId = id });
+        var todos = await httpClient.PostAsJsonAsync($"/api/model-runs/{run!.ModelRunId}/todos", new { items }, cancellationToken);
+        todos.EnsureSuccessStatusCode();
+        return run.ModelRunId;
     }
 
     private async Task<ClaimRunResult> WorkClaimAsync(
@@ -157,7 +160,7 @@ public class ClaimAgent(HttpClient httpClient, IChatClient chatClient, string mo
             return [];
         }
 
-        var modelRunId = await StartModelRunAsync(cancellationToken);
+        var modelRunId = await StartModelRunAsync(waiting.Select(c => c.ClaimId), cancellationToken);
         var results = new List<ClaimRunResult>();
         foreach (var item in waiting)
         {

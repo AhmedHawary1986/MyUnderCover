@@ -185,12 +185,19 @@ public static class DatabaseSeeder
     public static async Task ReseedAsync(UnderCoverDbContext db)
     {
         await using var transaction = await db.Database.BeginTransactionAsync();
+        await db.ModelRuns
+            .Where(r => r.Status == "running")
+            .ExecuteUpdateAsync(runs => runs
+                .SetProperty(r => r.Status, "stopped")
+                .SetProperty(r => r.FinishedAt, DateTimeOffset.UtcNow));
+        await db.TodoItems.ExecuteDeleteAsync();
         await db.ClaimSteps.ExecuteDeleteAsync();
         await db.ClaimPayments.ExecuteDeleteAsync();
         await db.ClaimDecisions.ExecuteDeleteAsync();
         await db.Claims.ExecuteUpdateAsync(claims => claims
             .SetProperty(c => c.Status, "waiting")
             .SetProperty(c => c.CurrentThreadId, (string?)null)
+            .SetProperty(c => c.FailedAttempts, 0)
             .SetProperty(c => c.ModelCost, (decimal?)null)
             .SetProperty(c => c.ModelDurationMs, (long?)null)
             .SetProperty(c => c.ModelsUsed, new List<ModelUse>())

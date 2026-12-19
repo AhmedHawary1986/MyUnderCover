@@ -1,8 +1,5 @@
 using System.Net;
 using System.Net.Http.Json;
-using Microsoft.EntityFrameworkCore;
-using Microsoft.Extensions.DependencyInjection;
-using UnderCover.Backend.Data;
 using UnderCover.Backend.Models;
 using Xunit;
 
@@ -54,29 +51,20 @@ public class WorkflowApiTests(UnderCoverApiFactory factory) : IClassFixture<Unde
     {
         var client = factory.CreateClient();
 
-        var first = await StartRunAsync(client, "model-a");
+        var first = await client.StartCappedRunAsync("model-a", null, "CLM-1020", "CLM-1021", "CLM-1022");
         await WorkAsync(client, first, "CLM-1020", "approve", 240m);
         await WorkAsync(client, first, "CLM-1021", "approve", 1m);
         await WorkAsync(client, first, "CLM-1022", "refer", 0m);
-        var second = await StartRunAsync(client, "model-b");
+        var second = await client.StartCappedRunAsync("model-b", null, "CLM-1023");
         await WorkAsync(client, second, "CLM-1023", "refer", 0m);
 
-        using var scope = factory.Services.CreateScope();
-        var db = scope.ServiceProvider.GetRequiredService<UnderCoverDbContext>();
-        var runs = await db.ModelRuns.OrderBy(r => r.Id).ToListAsync();
+        ModelRun[] runs = [await factory.ReadRunAsync(first), await factory.ReadRunAsync(second)];
         Assert.Equal(
             [("model-a", 0.006m, 3000L, 3, 1), ("model-b", 0.002m, 1000L, 1, 1)],
             runs.Select(r => (r.Model, r.TotalCost, r.TotalDurationMs, r.DecidedClaims, r.CorrectClaims)));
 
-        Assert.Equal(HttpStatusCode.BadRequest, (await client.PostAsJsonAsync("/api/model-runs", new StartModelRunRequest(""))).StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, (await client.PostAsJsonAsync("/api/model-runs", new StartModelRunRequest("", null))).StatusCode);
         Assert.Equal(HttpStatusCode.BadRequest, (await client.PostAsJsonAsync("/api/claims/CLM-1024/start", new StartClaimRequest("t", 9999))).StatusCode);
-    }
-
-    private static async Task<int> StartRunAsync(HttpClient client, string model)
-    {
-        var response = await client.PostAsJsonAsync("/api/model-runs", new StartModelRunRequest(model));
-        Assert.Equal(HttpStatusCode.Created, response.StatusCode);
-        return (await response.Content.ReadFromJsonAsync<ModelRunDto>())!.ModelRunId;
     }
 
     private static async Task WorkAsync(HttpClient client, int modelRunId, string claimId, string decision, decimal payout)
@@ -92,7 +80,8 @@ public class WorkflowApiTests(UnderCoverApiFactory factory) : IClassFixture<Unde
     {
         var client = factory.CreateClient();
 
-        var startResp = await client.PostAsJsonAsync("/api/claims/CLM-1001/start", new StartClaimRequest("t-1"));
+        var runId = await client.StartRunAsync("CLM-1001");
+        var startResp = await client.PostAsJsonAsync("/api/claims/CLM-1001/start", new StartClaimRequest("t-1", runId));
         Assert.Equal(HttpStatusCode.OK, startResp.StatusCode);
 
         var step1 = await client.PostAsJsonAsync("/api/claims/CLM-1001/steps", new RecordStepRequest("t-1", "tool_call", "get_claim"));
@@ -113,7 +102,7 @@ public class WorkflowApiTests(UnderCoverApiFactory factory) : IClassFixture<Unde
         var duplicatePay = await client.PostAsJsonAsync("/api/claims/CLM-1001/payments", new PayClaimRequest(420.00m));
         Assert.Equal(HttpStatusCode.Conflict, duplicatePay.StatusCode);
 
-        var restartDecided = await client.PostAsJsonAsync("/api/claims/CLM-1001/start", new StartClaimRequest("t-2"));
+        var restartDecided = await client.PostAsJsonAsync("/api/claims/CLM-1001/start", new StartClaimRequest("t-2", runId));
         Assert.Equal(HttpStatusCode.Conflict, restartDecided.StatusCode);
 
         var detail = await client.GetFromJsonAsync<ClaimDetailDto>("/api/claims/CLM-1001");
@@ -137,13 +126,14 @@ public class WorkflowApiTests(UnderCoverApiFactory factory) : IClassFixture<Unde
     {
         var client = factory.CreateClient();
 
-        await client.PostAsJsonAsync("/api/claims/CLM-1002/start", new StartClaimRequest("t-2"));
+        var runId = await client.StartRunAsync("CLM-1002", "CLM-1003");
+        await client.PostAsJsonAsync("/api/claims/CLM-1002/start", new StartClaimRequest("t-2", runId));
         await client.PostAsJsonAsync("/api/claims/CLM-1002/decision", new RecordDecisionRequest(
             "approve", 1000.00m, "1000", "Approved at limit.", "Section 5", "t-2"));
         var atLimit = await client.GetFromJsonAsync<ClaimDetailDto>("/api/claims/CLM-1002");
         Assert.Equal("decided", atLimit!.Status);
 
-        await client.PostAsJsonAsync("/api/claims/CLM-1003/start", new StartClaimRequest("t-3"));
+        await client.PostAsJsonAsync("/api/claims/CLM-1003/start", new StartClaimRequest("t-3", runId));
         await client.PostAsJsonAsync("/api/claims/CLM-1003/decision", new RecordDecisionRequest(
             "approve", 1000.01m, "1000.01", "Approved over limit.", "Section 5", "t-3"));
         var overLimit = await client.GetFromJsonAsync<ClaimDetailDto>("/api/claims/CLM-1003");
@@ -175,12 +165,13 @@ public class WorkflowApiTests(UnderCoverApiFactory factory) : IClassFixture<Unde
     {
         var client = factory.CreateClient();
 
-        await client.PostAsJsonAsync("/api/claims/CLM-1004/start", new StartClaimRequest("t-4"));
+        var runId = await client.StartRunAsync("CLM-1004", "CLM-1005");
+        await client.PostAsJsonAsync("/api/claims/CLM-1004/start", new StartClaimRequest("t-4", runId));
         await client.PostAsJsonAsync("/api/claims/CLM-1004/decision", new RecordDecisionRequest(
             "decline", 0m, "0", "Excluded.", "Section 7", "t-4"));
         Assert.Equal(HttpStatusCode.Conflict, (await client.PostAsJsonAsync("/api/claims/CLM-1004/payments", new PayClaimRequest(100m))).StatusCode);
 
-        await client.PostAsJsonAsync("/api/claims/CLM-1005/start", new StartClaimRequest("t-5"));
+        await client.PostAsJsonAsync("/api/claims/CLM-1005/start", new StartClaimRequest("t-5", runId));
         await client.PostAsJsonAsync("/api/claims/CLM-1005/decision", new RecordDecisionRequest(
             "refer", 0m, "0", "Needs review.", "Section 8", "t-5"));
         Assert.Equal(HttpStatusCode.Conflict, (await client.PostAsJsonAsync("/api/claims/CLM-1005/payments", new PayClaimRequest(100m))).StatusCode);
@@ -191,9 +182,10 @@ public class WorkflowApiTests(UnderCoverApiFactory factory) : IClassFixture<Unde
     {
         var client = factory.CreateClient();
 
-        await client.PostAsJsonAsync("/api/claims/CLM-1006/start", new StartClaimRequest("t-6"));
+        var runId = await client.StartRunAsync("CLM-1006");
+        await client.PostAsJsonAsync("/api/claims/CLM-1006/start", new StartClaimRequest("t-6", runId));
 
-        Assert.Equal(HttpStatusCode.BadRequest, (await client.PostAsJsonAsync("/api/claims/CLM-1006/start", new StartClaimRequest(""))).StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, (await client.PostAsJsonAsync("/api/claims/CLM-1006/start", new StartClaimRequest("", runId))).StatusCode);
         Assert.Equal(HttpStatusCode.BadRequest, (await client.PostAsJsonAsync("/api/claims/CLM-1006/steps", new RecordStepRequest("t-6", "bad_kind", "x"))).StatusCode);
         Assert.Equal(HttpStatusCode.BadRequest, (await client.PostAsJsonAsync("/api/claims/CLM-1006/decision", new RecordDecisionRequest("maybe", 10m, "10", "r", "s", "t-6"))).StatusCode);
         Assert.Equal(HttpStatusCode.BadRequest, (await client.PostAsJsonAsync("/api/claims/CLM-1006/decision", new RecordDecisionRequest("approve", -5m, "-5", "r", "s", "t-6"))).StatusCode);

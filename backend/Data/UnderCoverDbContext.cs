@@ -17,6 +17,7 @@ public class UnderCoverDbContext(DbContextOptions<UnderCoverDbContext> options) 
     public DbSet<Policy> Policies => Set<Policy>();
     public DbSet<Claim> Claims => Set<Claim>();
     public DbSet<ModelRun> ModelRuns => Set<ModelRun>();
+    public DbSet<TodoItem> TodoItems => Set<TodoItem>();
     public DbSet<ClaimStep> ClaimSteps => Set<ClaimStep>();
     public DbSet<ClaimDecision> ClaimDecisions => Set<ClaimDecision>();
     public DbSet<ClaimPayment> ClaimPayments => Set<ClaimPayment>();
@@ -97,6 +98,8 @@ public class UnderCoverDbContext(DbContextOptions<UnderCoverDbContext> options) 
         {
             e.HasKey(x => x.ClaimId);
             e.Property(x => x.AmountClaimed).HasPrecision(18, 2);
+            e.Property(x => x.Status).IsConcurrencyToken();
+            e.Property(x => x.CurrentThreadId).IsConcurrencyToken();
             e.Property(x => x.ModelCost).HasPrecision(18, 10);
             e.Property(x => x.ModelsUsed)
                 .HasConversion(
@@ -125,6 +128,14 @@ public class UnderCoverDbContext(DbContextOptions<UnderCoverDbContext> options) 
         {
             e.HasKey(x => x.Id);
             e.Property(x => x.TotalCost).HasPrecision(18, 10);
+            e.HasMany(x => x.TodoItems).WithOne().HasForeignKey(x => x.ModelRunId).OnDelete(DeleteBehavior.Cascade);
+        });
+
+        modelBuilder.Entity<TodoItem>(e =>
+        {
+            e.HasKey(x => x.Id);
+            e.HasIndex(x => new { x.ModelRunId, x.ClaimId }).IsUnique();
+            e.HasOne<Claim>().WithMany().HasForeignKey(x => x.ClaimId).OnDelete(DeleteBehavior.Cascade);
         });
 
         modelBuilder.Entity<ClaimStep>(e =>

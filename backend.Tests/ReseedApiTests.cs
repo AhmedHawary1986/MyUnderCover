@@ -13,8 +13,8 @@ public class ReseedApiTests(UnderCoverApiFactory factory) : IClassFixture<UnderC
     public async Task ClaimFileLeavesOutEarlierWork_AndReseedClearsItButKeepsTheRunLog()
     {
         var client = factory.CreateClient();
-        var run = await (await client.PostAsJsonAsync("/api/model-runs", new StartModelRunRequest("m"))).Content.ReadFromJsonAsync<ModelRunDto>();
-        (await client.PostAsJsonAsync("/api/claims/CLM-1001/start", new StartClaimRequest("t-1", run!.ModelRunId))).EnsureSuccessStatusCode();
+        var runId = await client.StartRunAsync("CLM-1001");
+        (await client.PostAsJsonAsync("/api/claims/CLM-1001/start", new StartClaimRequest("t-1", runId))).EnsureSuccessStatusCode();
         (await client.PostAsJsonAsync("/api/claims/CLM-1001/steps", new RecordStepRequest("t-1", "note", "first-attempt-note"))).EnsureSuccessStatusCode();
         (await client.PostAsJsonAsync("/api/claims/CLM-1001/model-calls", new RecordModelCallRequest("m", "p", 0.01m, 100))).EnsureSuccessStatusCode();
         (await client.PostAsJsonAsync("/api/claims/CLM-1001/decision", new RecordDecisionRequest("approve", 420m, "c", "first-attempt-reason", "s", "t-1"))).EnsureSuccessStatusCode();
@@ -38,6 +38,10 @@ public class ReseedApiTests(UnderCoverApiFactory factory) : IClassFixture<UnderC
         Assert.Null(claim.ModelCost);
         Assert.Empty(claim.ModelsUsed);
         Assert.Empty(claim.Steps);
+
+        var current = await client.GetFromJsonAsync<CurrentRunDto>("/api/model-runs/current");
+        Assert.Equal("stopped", current!.Status);
+        Assert.Empty(current.TodoItems);
 
         using var scope = factory.Services.CreateScope();
         var runs = await scope.ServiceProvider.GetRequiredService<UnderCoverDbContext>().ModelRuns.ToListAsync();

@@ -117,6 +117,7 @@ public sealed class Claim
     public string Status { get; set; } = "waiting";
     public int QueuePosition { get; set; }
     public string? CurrentThreadId { get; set; }
+    public int FailedAttempts { get; set; }
     public decimal? ModelCost { get; set; }
     public long? ModelDurationMs { get; set; }
     public List<ModelUse> ModelsUsed { get; set; } = [];
@@ -141,6 +142,22 @@ public sealed class ModelRun
     public long TotalDurationMs { get; set; }
     public int DecidedClaims { get; set; }
     public int CorrectClaims { get; set; }
+    public int? Cap { get; set; }
+    public string Status { get; set; } = "running";
+    public DateTimeOffset? FinishedAt { get; set; }
+    public string? Summary { get; set; }
+
+    public List<TodoItem> TodoItems { get; set; } = [];
+}
+
+public sealed class TodoItem
+{
+    public int Id { get; set; }
+    public int ModelRunId { get; set; }
+    public int Position { get; set; }
+    public string Text { get; set; } = string.Empty;
+    public string? ClaimId { get; set; }
+    public string Status { get; set; } = "to_do";
 }
 
 public sealed class ClaimItem

@@ -98,6 +98,7 @@ public class ReadApiTests(UnderCoverApiFactory factory) : IClassFixture<UnderCov
     {
         var client = factory.CreateClient();
 
+        Assert.Equal(HttpStatusCode.NotFound, (await client.GetAsync("/api/model-runs/current")).StatusCode);
         Assert.Equal(HttpStatusCode.NotFound, (await client.GetAsync("/api/claims/CLM-9999")).StatusCode);
         Assert.Equal(HttpStatusCode.NotFound, (await client.GetAsync("/api/claims/CLM-9999/file")).StatusCode);
         Assert.Equal(HttpStatusCode.NotFound, (await client.GetAsync("/api/policies/POL-9999")).StatusCode);

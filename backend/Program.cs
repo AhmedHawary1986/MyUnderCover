@@ -35,6 +35,20 @@ using (var scope = app.Services.CreateScope())
 app.MapOpenApi();
 app.UseCors();
 
+// A claim changed by two requests at once: the second one loses, so nothing is decided or paid twice.
+app.Use(async (context, next) =>
+{
+    try
+    {
+        await next(context);
+    }
+    catch (DbUpdateException ex) when (!context.Response.HasStarted)
+    {
+        app.Logger.LogWarning(ex, "A change was refused by the database.");
+        await Results.Conflict(new ErrorResponse("The record was changed by another request.")).ExecuteAsync(context);
+    }
+});
+
 app.MapGet("/api/health", () => Results.Ok(new HealthResponse("ok")))
     .WithName("GetHealth")
     .WithSummary("Returns the health status of the backend API.");
@@ -49,6 +63,7 @@ app.MapGet("/api/claims", async (UnderCoverDbContext db) =>
             c.ClaimId,
             c.Customer!.Name,
             c.ClaimType,
+            c.SubmittedOn,
             c.AmountClaimed,
             c.Status,
             c.Decision != null ? c.Decision.Decision : null,
@@ -292,53 +307,7 @@ app.MapGet("/api/handlers", async (UnderCoverDbContext db) =>
 var usCulture = System.Globalization.CultureInfo.GetCultureInfo("en-US");
 string FormatUsd(decimal amount) => amount.ToString("C2", usCulture);
 
-app.MapPost("/api/model-runs", async (StartModelRunRequest request, UnderCoverDbContext db) =>
-{
-    if (string.IsNullOrWhiteSpace(request.Model))
-    {
-        return Results.BadRequest(new ErrorResponse("Model is required."));
-    }
-
-    var run = new ModelRun { Model = request.Model, StartedAt = DateTimeOffset.UtcNow };
-    db.ModelRuns.Add(run);
-    await db.SaveChangesAsync();
-    return Results.Created((string?)null, new ModelRunDto(run.Id));
-})
-    .WithName("StartModelRun")
-    .WithSummary("Starts the log of one agent run. Its claims add their cost, time and results to it.");
-
-app.MapPost("/api/claims/{claimId}/start", async (string claimId, StartClaimRequest request, UnderCoverDbContext db) =>
-{
-    if (string.IsNullOrWhiteSpace(request.ThreadId))
-    {
-        return Results.BadRequest(new ErrorResponse("ThreadId is required."));
-    }
-
-    var claim = await db.Claims.FirstOrDefaultAsync(c => c.ClaimId == claimId);
-    if (claim is null)
-    {
-        return Results.NotFound();
-    }
-
-    if (claim.Status is not ("waiting" or "in_progress"))
-    {
-        return Results.Conflict(new ErrorResponse($"Claim {claimId} cannot be started from status {claim.Status}."));
-    }
-
-    if (request.ModelRunId is { } runId && !await db.ModelRuns.AnyAsync(r => r.Id == runId))
-    {
-        return Results.BadRequest(new ErrorResponse($"Unknown model run {runId}."));
-    }
-
-    claim.Status = "in_progress";
-    claim.ModelRunId = request.ModelRunId;
-    claim.CurrentThreadId = request.ThreadId;
-    await db.SaveChangesAsync();
-
-    return Results.Ok(new { claim.ClaimId, claim.Status, ThreadId = claim.CurrentThreadId });
-})
-    .WithName("StartClaim")
-    .WithSummary("Moves a waiting or in-progress claim to in_progress.");
+app.MapRunEndpoints();
 
 app.MapPost("/api/claims/{claimId}/steps", async (string claimId, RecordStepRequest request, UnderCoverDbContext db) =>
 {
@@ -450,6 +419,11 @@ app.MapPost("/api/claims/{claimId}/decision", async (string claimId, RecordDecis
         return Results.Conflict(new ErrorResponse($"Claim {claimId} cannot be decided from status {claim.Status}."));
     }
 
+    if (claim.CurrentThreadId != request.ThreadId)
+    {
+        return Results.Conflict(new ErrorResponse($"Claim {claimId} is being worked by a later attempt."));
+    }
+
     var company = await db.CompanySettings.FirstAsync();
     var needsSignOff = request.Decision == "approve" && request.Payout > company.PayoutApprovalLimit;
 
@@ -467,6 +441,7 @@ app.MapPost("/api/claims/{claimId}/decision", async (string claimId, RecordDecis
 
     claim.Decision = decision;
     claim.Status = needsSignOff ? "awaiting_sign_off" : "decided";
+    await RunEndpoints.SetClaimTodoStatusAsync(db, claim, "done");
     if (claim.ModelRun is { } run)
     {
         var answers = await AnswerKey.LoadAsync();
@@ -492,7 +467,7 @@ app.MapPost("/api/claims/{claimId}/decision", async (string claimId, RecordDecis
     return Results.Created($"/api/claims/{claimId}", dto);
 })
     .WithName("RecordDecision")
-    .WithSummary("Records the agent's decision on an in-progress claim.");
+    .WithSummary("Records the decision of the attempt that is working the claim.");
 
 app.MapPost("/api/claims/{claimId}/payments", async (string claimId, PayClaimRequest request, UnderCoverDbContext db) =>
 {

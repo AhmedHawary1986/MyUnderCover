@@ -10,6 +10,7 @@ The claims pilot is complete:
 - Agent check: the queue and claim pages show the model, provider and cost for each claim, and whether the agent's decision and payout both match the handlers' own in `data/evals/decisions.json`. The comparison comes from `GET /api/evaluations`, which covers decided claims only and is not among the agent's tools.
 - LLM against handlers: the queue shows the LLM's decision and payout next to the handlers' own from `data/evals/decisions.json` for every claim, and the time the LLM took on each claim (the sum of its model calls). The header counts correct and wrong claims; a claim is correct when the decision and the payout both match.
 - Model runs: each agent run (the whole queue, or one claim) is logged in the `ModelRuns` table with the model, start time, total cost, total LLM time in milliseconds, claims decided and correct claims. The backend fills it in as the run goes; the agent never sees the answers.
+- Runs, to-do lists and failures: a run has an optional cap on its claims, a status, a summary and a to-do list stored in `TodoItems`. The backend enforces the cap, keeps each claim's to-do item in step with the claim, puts a claim that fails back in the queue, leaves one that fails twice for a handler, and refuses late answers from an earlier attempt. Starting a run stops the one before it and puts back any claim it left in progress.
 - `e2e/`: Playwright end-to-end tests running against a fresh `UnderCover_E2E` SQL Server database.
 
 ## Commands

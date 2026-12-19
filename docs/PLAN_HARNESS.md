@@ -92,13 +92,13 @@ Success criteria:
 
 Success criteria:
 
-- [ ] Tests show a to-do list is stored and returned in order, and a claim's item moves through to do, in progress and done as the claim does
-- [ ] With a cap of 2, starting a third claim returns 409 and it stays waiting, while a retry of one of the first two is accepted
-- [ ] One failure returns a claim to `waiting`; a second moves it to `needs_handler` and its item to `left_for_handler`
-- [ ] Failing a decided claim returns 409 and changes nothing
-- [ ] A decision from an earlier attempt's thread returns 409, and the current attempt can still decide
-- [ ] Starting a new run puts an `in_progress` claim back to `waiting` with no failure counted, and the earlier run can start no more claims
-- [ ] The existing tests for sign-off and single payment still pass
+- [x] Tests show a to-do list is stored and returned in order, and a claim's item moves through to do, in progress and done as the claim does
+- [x] With a cap of 2, starting a third claim returns 409 and it stays waiting, while a retry of one of the first two is accepted
+- [x] One failure returns a claim to `waiting`; a second moves it to `needs_handler` and its item to `left_for_handler`
+- [x] Failing a decided claim returns 409 and changes nothing
+- [x] A decision from an earlier attempt's thread returns 409, and the current attempt can still decide
+- [x] Starting a new run puts an `in_progress` claim back to `waiting` with no failure counted, and the earlier run can start no more claims
+- [x] The existing tests for sign-off and single payment still pass
 
 ## Phase 3: The helper for one claim
 
