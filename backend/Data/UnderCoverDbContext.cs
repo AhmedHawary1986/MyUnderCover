@@ -16,6 +16,7 @@ public class UnderCoverDbContext(DbContextOptions<UnderCoverDbContext> options) 
     public DbSet<Customer> Customers => Set<Customer>();
     public DbSet<Policy> Policies => Set<Policy>();
     public DbSet<Claim> Claims => Set<Claim>();
+    public DbSet<ModelRun> ModelRuns => Set<ModelRun>();
     public DbSet<ClaimStep> ClaimSteps => Set<ClaimStep>();
     public DbSet<ClaimDecision> ClaimDecisions => Set<ClaimDecision>();
     public DbSet<ClaimPayment> ClaimPayments => Set<ClaimPayment>();
@@ -96,6 +97,12 @@ public class UnderCoverDbContext(DbContextOptions<UnderCoverDbContext> options) 
         {
             e.HasKey(x => x.ClaimId);
             e.Property(x => x.AmountClaimed).HasPrecision(18, 2);
+            e.Property(x => x.ModelCost).HasPrecision(18, 10);
+            e.Property(x => x.ModelsUsed)
+                .HasConversion(
+                    v => JsonSerializer.Serialize(v, JsonOptions),
+                    v => JsonSerializer.Deserialize<List<ModelUse>>(v, JsonOptions) ?? new(),
+                    CreateListComparer<ModelUse>());
             e.Property(x => x.Items)
                 .HasConversion(
                     v => JsonSerializer.Serialize(v, JsonOptions),
@@ -108,9 +115,16 @@ public class UnderCoverDbContext(DbContextOptions<UnderCoverDbContext> options) 
                     CreateListComparer<ClaimDocument>());
             e.HasOne(x => x.Policy).WithMany().HasForeignKey(x => x.PolicyId).OnDelete(DeleteBehavior.Restrict);
             e.HasOne(x => x.Customer).WithMany().HasForeignKey(x => x.CustomerId).OnDelete(DeleteBehavior.Restrict);
+            e.HasOne(x => x.ModelRun).WithMany().HasForeignKey(x => x.ModelRunId).OnDelete(DeleteBehavior.SetNull);
             e.HasOne(x => x.Decision).WithOne().HasForeignKey<ClaimDecision>(x => x.ClaimId).OnDelete(DeleteBehavior.Cascade);
             e.HasOne(x => x.Payment).WithOne().HasForeignKey<ClaimPayment>(x => x.ClaimId).OnDelete(DeleteBehavior.Cascade);
             e.HasMany(x => x.Steps).WithOne().HasForeignKey(x => x.ClaimId).OnDelete(DeleteBehavior.Cascade);
+        });
+
+        modelBuilder.Entity<ModelRun>(e =>
+        {
+            e.HasKey(x => x.Id);
+            e.Property(x => x.TotalCost).HasPrecision(18, 10);
         });
 
         modelBuilder.Entity<ClaimStep>(e =>

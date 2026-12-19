@@ -9,7 +9,7 @@ var modelName = AgentConfig.GetModelName();
 
 using var httpClient = new HttpClient { BaseAddress = new Uri(backendUrl) };
 using var chatClient = AgentConfig.CreateOpenRouterClient(apiKey, modelName);
-var agent = new ClaimAgent(httpClient, chatClient);
+var agent = new ClaimAgent(httpClient, chatClient, modelName);
 
 if (args.Length > 0)
 {

@@ -1,3 +1,8 @@
+export interface ModelUse {
+  model: string;
+  provider: string;
+}
+
 export interface ClaimQueueItem {
   claimId: string;
   customerName: string;
@@ -5,6 +10,17 @@ export interface ClaimQueueItem {
   amountClaimed: number;
   status: string;
   decision: string | null;
+  payout: number | null;
+  modelCost: number | null;
+  modelDurationMs: number | null;
+  modelsUsed: ModelUse[];
+}
+
+export interface ClaimEvaluation {
+  claimId: string;
+  correct: boolean | null;
+  expectedDecision: string;
+  expectedPayout: number;
 }
 
 export interface ClaimItem {
@@ -64,6 +80,9 @@ export interface ClaimDetail {
   decision: ClaimDecision | null;
   payment: ClaimPayment | null;
   steps: ClaimStep[];
+  modelCost: number | null;
+  modelDurationMs: number | null;
+  modelsUsed: ModelUse[];
 }
 
 export interface PolicyDetail {
@@ -106,6 +125,21 @@ const usdFormatter = new Intl.NumberFormat("en-US", {
 
 export function formatUsd(amount: number): string {
   return usdFormatter.format(amount);
+}
+
+const modelCostFormatter = new Intl.NumberFormat("en-US", {
+  style: "currency",
+  currency: "USD",
+  minimumFractionDigits: 4,
+  maximumFractionDigits: 6,
+});
+
+export function formatModelCost(cost: number | null): string {
+  return cost === null ? "—" : modelCostFormatter.format(cost);
+}
+
+export function formatDuration(durationMs: number | null): string {
+  return durationMs === null ? "—" : `${(durationMs / 1000).toFixed(1)} s`;
 }
 
 export function formatStatus(status: string): string {
@@ -157,6 +191,10 @@ export function listClaims(): Promise<ClaimQueueItem[]> {
 
 export function getClaim(claimId: string): Promise<ClaimDetail> {
   return fetchJson<ClaimDetail>(`/api/claims/${claimId}`);
+}
+
+export function listEvaluations(): Promise<ClaimEvaluation[]> {
+  return fetchJson<ClaimEvaluation[]>("/api/evaluations");
 }
 
 export function getPolicy(policyId: string): Promise<PolicyDetail> {

@@ -46,6 +46,35 @@ const sampleHandlers = [
   },
 ];
 
+const sampleModels = [{ model: "openai/gpt-6-luna", provider: "OpenAI" }];
+
+const sampleEvaluations = [
+  {
+    claimId: "CLM-1001",
+    correct: false,
+    expectedDecision: "approve",
+    expectedPayout: 390,
+  },
+  {
+    claimId: "CLM-1002",
+    correct: true,
+    expectedDecision: "approve",
+    expectedPayout: 500,
+  },
+  {
+    claimId: "CLM-1003",
+    correct: false,
+    expectedDecision: "approve",
+    expectedPayout: 1450,
+  },
+  {
+    claimId: "CLM-1004",
+    correct: null,
+    expectedDecision: "refer",
+    expectedPayout: 0,
+  },
+];
+
 describe("Dashboard", () => {
   it("renders the queue with decisions, navigates on row click, and toggles dark mode", async () => {
     vi.stubGlobal(
@@ -62,6 +91,10 @@ describe("Dashboard", () => {
                 amountClaimed: 420,
                 status: "waiting",
                 decision: null,
+                payout: null,
+                modelCost: null,
+                modelDurationMs: null,
+                modelsUsed: [],
               },
               {
                 claimId: "CLM-1002",
@@ -70,6 +103,10 @@ describe("Dashboard", () => {
                 amountClaimed: 500,
                 status: "decided",
                 decision: "approve",
+                payout: 500,
+                modelCost: 0.00123,
+                modelDurationMs: 12340,
+                modelsUsed: sampleModels,
               },
               {
                 claimId: "CLM-1003",
@@ -78,6 +115,10 @@ describe("Dashboard", () => {
                 amountClaimed: 1450,
                 status: "decided",
                 decision: "decline",
+                payout: 0,
+                modelCost: 0.00123,
+                modelDurationMs: 12340,
+                modelsUsed: sampleModels,
               },
               {
                 claimId: "CLM-1004",
@@ -86,9 +127,16 @@ describe("Dashboard", () => {
                 amountClaimed: 900,
                 status: "decided",
                 decision: "refer",
+                payout: 0,
+                modelCost: 0.00123,
+                modelDurationMs: 12340,
+                modelsUsed: sampleModels,
               },
             ],
           };
+        }
+        if (url === "/api/evaluations") {
+          return { ok: true, json: async () => sampleEvaluations };
         }
         if (url === "/api/claims/CLM-1001") {
           return {
@@ -111,6 +159,9 @@ describe("Dashboard", () => {
               queuePosition: 1,
               decision: null,
               payment: null,
+              modelCost: 0.00123,
+              modelDurationMs: 12340,
+              modelsUsed: sampleModels,
               steps: [],
             }),
           };
@@ -132,10 +183,21 @@ describe("Dashboard", () => {
       expect(screen.getByText("CLM-1001")).toBeTruthy();
       expect(screen.getByText("$420.00")).toBeTruthy();
       expect(screen.getByText("Waiting")).toBeTruthy();
-      expect(screen.getByText("—")).toBeTruthy();
-      expect(screen.getByText("Approved")).toBeTruthy();
-      expect(screen.getByText("Declined")).toBeTruthy();
-      expect(screen.getByText("Referred")).toBeTruthy();
+      const rowFor = (id: string) =>
+        screen.getByText(id).closest("tr")?.textContent;
+      expect(rowFor("CLM-1002")).toContain(
+        "DecidedApproved$500.00Approved$500.00Correct$0.0012312.3 sopenai/gpt-6-lunaProvider: OpenAI",
+      );
+      expect(rowFor("CLM-1003")).toContain(
+        "DecidedDeclinedApproved$1,450.00Incorrect$0.00123",
+      );
+      expect(rowFor("CLM-1004")).toContain("DecidedReferredReferred—$0.00123");
+      expect(rowFor("CLM-1001")).toContain(
+        "Waiting—Approved$390.00Incorrect———",
+      );
+      expect(screen.getByTestId("score").textContent).toBe(
+        "Correct claims: 1Wrong claims: 2",
+      );
     });
 
     fireEvent.click(screen.getByRole("button", { name: "Dark mode" }));
@@ -152,6 +214,9 @@ describe("Dashboard", () => {
     vi.stubGlobal(
       "fetch",
       vi.fn().mockImplementation(async (url: string) => {
+        if (url === "/api/evaluations") {
+          return { ok: true, json: async () => sampleEvaluations };
+        }
         if (url === "/api/claims/CLM-1001") {
           return {
             ok: true,
@@ -195,6 +260,9 @@ describe("Dashboard", () => {
                 paidBy: "agent",
                 paidAt: "2026-06-24T00:00:01Z",
               },
+              modelCost: 0.00123,
+              modelDurationMs: 12340,
+              modelsUsed: sampleModels,
               steps: [
                 {
                   id: 1,
@@ -227,6 +295,14 @@ describe("Dashboard", () => {
         "$420.00",
       );
       expect(screen.getByText("get_claim(CLM-1001)")).toBeTruthy();
+      expect(screen.getByTestId("model-cost").textContent).toBe("$0.00123");
+      expect(screen.getByTestId("model-duration").textContent).toBe("12.3 s");
+      expect(screen.getByTestId("models-used").textContent).toBe(
+        "openai/gpt-6-lunaProvider: OpenAI",
+      );
+      expect(screen.getByTestId("evaluation").textContent).toBe(
+        "IncorrectHandler's decision: Approved · $390.00",
+      );
     });
   });
 
@@ -257,6 +333,9 @@ describe("Dashboard", () => {
               queuePosition: 2,
               decision: null,
               payment: null,
+              modelCost: 0.00123,
+              modelDurationMs: 12340,
+              modelsUsed: sampleModels,
               steps:
                 claimCalls === 1
                   ? [
@@ -368,6 +447,9 @@ describe("Dashboard", () => {
                     paidAt: "2026-07-20T00:00:05Z",
                   }
                 : null,
+              modelCost: 0.00123,
+              modelDurationMs: 12340,
+              modelsUsed: sampleModels,
               steps: [],
             }),
           };

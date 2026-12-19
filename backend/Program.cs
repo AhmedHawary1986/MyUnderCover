@@ -51,7 +51,11 @@ app.MapGet("/api/claims", async (UnderCoverDbContext db) =>
             c.ClaimType,
             c.AmountClaimed,
             c.Status,
-            c.Decision != null ? c.Decision.Decision : null))
+            c.Decision != null ? c.Decision.Decision : null,
+            c.Decision != null ? c.Decision.Payout : null,
+            c.ModelCost,
+            c.ModelDurationMs,
+            c.ModelsUsed))
         .ToListAsync();
     return Results.Ok(claims);
 })
@@ -109,12 +113,32 @@ app.MapGet("/api/claims/{claimId}", async (string claimId, UnderCoverDbContext d
         claim.Steps
             .OrderBy(s => s.Id)
             .Select(s => new ClaimStepDto(s.Id, s.ThreadId, s.Kind, s.Text, s.RecordedAt))
-            .ToList());
+            .ToList(),
+        claim.ModelCost,
+        claim.ModelDurationMs,
+        claim.ModelsUsed);
 
     return Results.Ok(dto);
 })
     .WithName("GetClaim")
     .WithSummary("Returns a single claim in full, including its decision, payment, and steps.");
+
+app.MapGet("/api/evaluations", async (UnderCoverDbContext db) =>
+{
+    var answers = await AnswerKey.LoadAsync();
+    var decisions = await db.ClaimDecisions.ToDictionaryAsync(d => d.ClaimId);
+    var evaluations = answers.Values
+        .OrderBy(a => a.ClaimId)
+        .Select(a => new ClaimEvaluationDto(
+            a.ClaimId,
+            decisions.TryGetValue(a.ClaimId, out var d) ? a.Matches(d.Decision, d.Payout) : null,
+            a.Decision,
+            a.Payout))
+        .ToList();
+    return Results.Ok(evaluations);
+})
+    .WithName("ListEvaluations")
+    .WithSummary("Returns the handlers' own decision and payout on each claim, and whether the agent's decision matches.");
 
 app.MapGet("/api/policies/{policyId}", async (string policyId, UnderCoverDbContext db) =>
 {
@@ -183,7 +207,7 @@ app.MapGet("/api/customers/{customerId}/claim-history", async (string customerId
 
 app.MapGet("/api/policy-wording", () =>
 {
-    var text = File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "Content", "policy_wording.md"));
+    var text = File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "Content", "policy_wording_short.md"));
     return Results.Text(text, "text/markdown");
 })
     .WithName("GetPolicyWording")
@@ -211,6 +235,21 @@ app.MapGet("/api/handlers", async (UnderCoverDbContext db) =>
 var usCulture = System.Globalization.CultureInfo.GetCultureInfo("en-US");
 string FormatUsd(decimal amount) => amount.ToString("C2", usCulture);
 
+app.MapPost("/api/model-runs", async (StartModelRunRequest request, UnderCoverDbContext db) =>
+{
+    if (string.IsNullOrWhiteSpace(request.Model))
+    {
+        return Results.BadRequest(new ErrorResponse("Model is required."));
+    }
+
+    var run = new ModelRun { Model = request.Model, StartedAt = DateTimeOffset.UtcNow };
+    db.ModelRuns.Add(run);
+    await db.SaveChangesAsync();
+    return Results.Created((string?)null, new ModelRunDto(run.Id));
+})
+    .WithName("StartModelRun")
+    .WithSummary("Starts the log of one agent run. Its claims add their cost, time and results to it.");
+
 app.MapPost("/api/claims/{claimId}/start", async (string claimId, StartClaimRequest request, UnderCoverDbContext db) =>
 {
     if (string.IsNullOrWhiteSpace(request.ThreadId))
@@ -229,7 +268,13 @@ app.MapPost("/api/claims/{claimId}/start", async (string claimId, StartClaimRequ
         return Results.Conflict(new ErrorResponse($"Claim {claimId} cannot be started from status {claim.Status}."));
     }
 
+    if (request.ModelRunId is { } runId && !await db.ModelRuns.AnyAsync(r => r.Id == runId))
+    {
+        return Results.BadRequest(new ErrorResponse($"Unknown model run {runId}."));
+    }
+
     claim.Status = "in_progress";
+    claim.ModelRunId = request.ModelRunId;
     claim.CurrentThreadId = request.ThreadId;
     await db.SaveChangesAsync();
 
@@ -271,6 +316,40 @@ app.MapPost("/api/claims/{claimId}/steps", async (string claimId, RecordStepRequ
     .WithName("RecordStep")
     .WithSummary("Records an agent step on a claim.");
 
+app.MapPost("/api/claims/{claimId}/model-calls", async (string claimId, RecordModelCallRequest request, UnderCoverDbContext db) =>
+{
+    if (string.IsNullOrWhiteSpace(request.Model) || string.IsNullOrWhiteSpace(request.Provider) ||
+        request.Cost < 0 || request.DurationMs < 0)
+    {
+        return Results.BadRequest(new ErrorResponse("Model, provider, and a cost and duration of zero or more are required."));
+    }
+
+    var claim = await db.Claims.Include(c => c.ModelRun).FirstOrDefaultAsync(c => c.ClaimId == claimId);
+    if (claim is null)
+    {
+        return Results.NotFound();
+    }
+
+    claim.ModelCost = (claim.ModelCost ?? 0m) + request.Cost;
+    claim.ModelDurationMs = (claim.ModelDurationMs ?? 0) + request.DurationMs;
+    if (claim.ModelRun is { } run)
+    {
+        run.TotalCost += request.Cost;
+        run.TotalDurationMs += request.DurationMs;
+    }
+
+    var use = new ModelUse(request.Model, request.Provider);
+    if (!claim.ModelsUsed.Contains(use))
+    {
+        claim.ModelsUsed.Add(use);
+    }
+
+    await db.SaveChangesAsync();
+    return Results.NoContent();
+})
+    .WithName("RecordModelCall")
+    .WithSummary("Records the model, provider, cost, and duration of a model call on a claim and its model run.");
+
 app.MapPost("/api/claims/{claimId}/decision", async (string claimId, RecordDecisionRequest request, UnderCoverDbContext db) =>
 {
     if (request.Decision is not ("approve" or "decline" or "refer"))
@@ -302,6 +381,7 @@ app.MapPost("/api/claims/{claimId}/decision", async (string claimId, RecordDecis
 
     var claim = await db.Claims
         .Include(c => c.Decision)
+        .Include(c => c.ModelRun)
         .FirstOrDefaultAsync(c => c.ClaimId == claimId);
     if (claim is null)
     {
@@ -330,6 +410,16 @@ app.MapPost("/api/claims/{claimId}/decision", async (string claimId, RecordDecis
 
     claim.Decision = decision;
     claim.Status = needsSignOff ? "awaiting_sign_off" : "decided";
+    if (claim.ModelRun is { } run)
+    {
+        var answers = await AnswerKey.LoadAsync();
+        run.DecidedClaims++;
+        if (answers.TryGetValue(claimId, out var answer) && answer.Matches(request.Decision, request.Payout))
+        {
+            run.CorrectClaims++;
+        }
+    }
+
     await db.SaveChangesAsync();
 
     var dto = new ClaimDecisionDto(

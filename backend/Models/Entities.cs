@@ -117,12 +117,30 @@ public sealed class Claim
     public string Status { get; set; } = "waiting";
     public int QueuePosition { get; set; }
     public string? CurrentThreadId { get; set; }
+    public decimal? ModelCost { get; set; }
+    public long? ModelDurationMs { get; set; }
+    public List<ModelUse> ModelsUsed { get; set; } = [];
+    public int? ModelRunId { get; set; }
 
+    public ModelRun? ModelRun { get; set; }
     public Policy? Policy { get; set; }
     public Customer? Customer { get; set; }
     public ClaimDecision? Decision { get; set; }
     public ClaimPayment? Payment { get; set; }
     public List<ClaimStep> Steps { get; set; } = [];
+}
+
+public sealed record ModelUse(string Model, string Provider);
+
+public sealed class ModelRun
+{
+    public int Id { get; set; }
+    public string Model { get; set; } = string.Empty;
+    public DateTimeOffset StartedAt { get; set; }
+    public decimal TotalCost { get; set; }
+    public long TotalDurationMs { get; set; }
+    public int DecidedClaims { get; set; }
+    public int CorrectClaims { get; set; }
 }
 
 public sealed class ClaimItem
