@@ -138,6 +138,10 @@ a {
   padding: 0.75rem 0.5rem;
 }
 
+.queue-table a {
+  white-space: nowrap;
+}
+
 .queue-table th {
   color: var(--ink-muted);
   font-size: 0.85rem;
@@ -165,12 +169,15 @@ a {
   white-space: nowrap;
 }
 
-.badge-waiting {
+.badge-waiting,
+.badge-todo-to_do {
   background: var(--cerulean);
   color: #ffffff;
 }
 
-.badge-in_progress {
+.badge-in_progress,
+.badge-todo-in_progress,
+.badge-run-running {
   background: var(--marigold);
   color: var(--midnight);
 }
@@ -180,9 +187,18 @@ a {
   color: var(--midnight);
 }
 
-.badge-decided {
+.badge-decided,
+.badge-todo-done,
+.badge-run-finished {
   background: var(--sea-green);
   color: var(--midnight);
+}
+
+.badge-needs_handler,
+.badge-todo-left_for_handler,
+.badge-run-stopped {
+  background: var(--raspberry);
+  color: #ffffff;
 }
 
 .badge-decision-approve {
@@ -268,6 +284,52 @@ a {
   font-size: 0.8rem;
   color: var(--ink-muted);
   margin-bottom: 0.25rem;
+}
+
+.step-text {
+  font-size: 0.85rem;
+  overflow-wrap: anywhere;
+}
+
+.attempt + .attempt {
+  margin-top: 1.25rem;
+}
+
+.attempt h4 {
+  margin: 0 0 0.5rem;
+}
+
+.section-list {
+  margin: 0;
+  padding-left: 1.25rem;
+}
+
+.panel-heading {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+}
+
+.panel-heading h2 {
+  margin: 0;
+}
+
+.todo-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 300px), 1fr));
+  gap: 0.75rem;
+}
+
+.todo-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
 }
 
 .signoff-form {

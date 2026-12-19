@@ -8,6 +8,7 @@ import {
 import { MemoryRouter } from "react-router-dom";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { App } from "./App";
+import { formatRunStatus, formatStatus, formatTodoStatus } from "./api";
 
 afterEach(() => {
   cleanup();
@@ -75,6 +76,197 @@ const sampleEvaluations = [
   },
 ];
 
+const sampleRun = {
+  modelRunId: 4,
+  model: "deepseek/deepseek-v4.1-flash",
+  cap: 5,
+  status: "running",
+  startedAt: "2026-12-19T10:00:00Z",
+  finishedAt: null as string | null,
+  summary: null as string | null,
+  claimsRemaining: 3,
+  todoItems: [
+    ["CLM-1001", "Trip delay, $420.00", "done"],
+    ["CLM-1002", "Baggage, $1,150.00", "left_for_handler"],
+    ["CLM-1003", "Emergency medical, $3,800.00", "in_progress"],
+    [null, "Final check", "to_do"],
+  ].map(([claimId, text, status], index) => ({
+    todoId: index + 1,
+    position: index + 1,
+    text,
+    claimId,
+    status,
+  })),
+};
+
+const sampleClaim = {
+  claimId: "CLM-1001",
+  policyId: "POL-2001",
+  customerId: "CUS-3001",
+  customerName: "Maya Patel",
+  claimType: "trip_delay",
+  submittedOn: "2026-06-24",
+  incidentDate: "2026-06-18",
+  incidentLocation: "Rome, Italy",
+  summary: "Flight canceled",
+  story: "My flight home was canceled.",
+  items: [],
+  amountClaimed: 420,
+  documents: [],
+  status: "waiting",
+  queuePosition: 1,
+  decision: null,
+  payment: null,
+  modelCost: null,
+  modelDurationMs: null,
+  modelsUsed: [],
+  steps: [] as object[],
+};
+
+function stubApi(answers: Record<string, () => unknown>) {
+  vi.stubGlobal(
+    "fetch",
+    vi
+      .fn()
+      .mockImplementation(async (url: string) =>
+        url in answers
+          ? { ok: true, status: 200, json: async () => answers[url]() }
+          : { ok: false, status: 404 },
+      ),
+  );
+}
+
+function renderAt(path: string) {
+  render(
+    <MemoryRouter initialEntries={[path]}>
+      <App />
+    </MemoryRouter>,
+  );
+}
+
+describe("Current run", () => {
+  it("shows the to-do list in all four states and follows it as it changes", async () => {
+    let run = sampleRun;
+    stubApi({
+      "/api/claims": () => [],
+      "/api/evaluations": () => [],
+      "/api/model-runs/current": () => run,
+    });
+    renderAt("/");
+
+    const rows = () =>
+      [...screen.getByTestId("todo-list").children].map((li) => li.textContent);
+    await waitFor(() =>
+      expect(rows()).toEqual([
+        "CLM-1001Trip delay, $420.00Done",
+        "CLM-1002Baggage, $1,150.00Left for a handler",
+        "CLM-1003Emergency medical, $3,800.00In progress",
+        "Final checkTo do",
+      ]),
+    );
+    expect(screen.getByText("Running")).toBeTruthy();
+    const panel = screen.getByRole("region", { name: "Current run" });
+    expect(panel.textContent).toContain(
+      "deepseek/deepseek-v4.1-flash · Cap: 5 · 2 of 4 items finished",
+    );
+
+    run = {
+      ...sampleRun,
+      cap: null as unknown as number,
+      status: "finished",
+      summary: "Two claims approved.",
+      todoItems: sampleRun.todoItems.map((item) => ({
+        ...item,
+        status: item.status === "left_for_handler" ? item.status : "done",
+      })),
+    };
+    await waitFor(() => expect(rows()[2]).toContain("Done"), { timeout: 4000 });
+    expect(screen.getByTestId("run-summary").textContent).toBe(
+      "Two claims approved.",
+    );
+    expect(panel.textContent).toContain("Latest runFinished");
+    expect(panel.textContent).toContain("Whole queue · 4 of 4 items finished");
+  });
+
+  it("says so when there is no run yet, and when the queue cannot be loaded", async () => {
+    stubApi({ "/api/claims": () => [], "/api/evaluations": () => [] });
+    renderAt("/");
+    await waitFor(() => expect(screen.getByText(/No run yet/)).toBeTruthy());
+    cleanup();
+
+    stubApi({});
+    renderAt("/");
+    await waitFor(() =>
+      expect(screen.getByText("Could not load claims queue.")).toBeTruthy(),
+    );
+  });
+
+  it("names every state", () => {
+    expect(formatStatus("needs_handler")).toBe("Left for a handler");
+    expect(formatTodoStatus("other")).toBe("other");
+    expect(formatRunStatus("stopped")).toBe("Stopped");
+  });
+});
+
+describe("Work on a claim", () => {
+  it("lists the sections read and groups steps by attempt, picking up a retry", async () => {
+    const step = (
+      id: number,
+      threadId: string,
+      kind: string,
+      text: string,
+    ) => ({
+      id,
+      threadId,
+      kind,
+      text,
+      recordedAt: "2026-12-19T10:00:00Z",
+    });
+    const first = [
+      step(1, "t-1", "section_read", "Policy wording: 3. Trip Delay"),
+      step(2, "t-1", "failure", "Provider down."),
+    ];
+    const second = [
+      step(3, "t-2", "section_read", "Policy wording: 3. Trip Delay"),
+      step(4, "t-2", "section_read", "Claims manual: 9. Repeat claims"),
+      step(5, "t-2", "failure", "Timed out."),
+    ];
+    let claim = { ...sampleClaim, steps: first };
+    stubApi({
+      "/api/claims/CLM-1001": () => claim,
+      "/api/policies/POL-2001": () => samplePolicy,
+      "/api/handlers": () => sampleHandlers,
+      "/api/evaluations": () => [],
+    });
+    renderAt("/claims/CLM-1001");
+
+    await waitFor(() => expect(screen.getByText("Attempt 1")).toBeTruthy());
+    expect(screen.queryByText("Attempt 2")).toBeNull();
+
+    claim = {
+      ...sampleClaim,
+      status: "needs_handler",
+      steps: [...first, ...second],
+    };
+    await waitFor(() => expect(screen.getByText("Attempt 2")).toBeTruthy(), {
+      timeout: 4000,
+    });
+    expect(screen.getByText("Left for a handler")).toBeTruthy();
+    expect(
+      [...screen.getByTestId("sections-read").children].map(
+        (li) => li.textContent,
+      ),
+    ).toEqual([
+      "Policy wording: 3. Trip Delay",
+      "Claims manual: 9. Repeat claims",
+    ]);
+    const attempts = [...screen.getByTestId("steps-list").children];
+    expect(attempts[0].textContent).toContain("Provider down.");
+    expect(attempts[0].textContent).not.toContain("Timed out.");
+    expect(attempts[1].textContent).toContain("Timed out.");
+  });
+});
+
 describe("Dashboard", () => {
   it("renders the queue with decisions, navigates on row click, and toggles dark mode", async () => {
     vi.stubGlobal(
@@ -134,6 +326,9 @@ describe("Dashboard", () => {
               },
             ],
           };
+        }
+        if (url === "/api/model-runs/current") {
+          return { ok: false, status: 404 };
         }
         if (url === "/api/evaluations") {
           return { ok: true, json: async () => sampleEvaluations };
@@ -514,7 +709,13 @@ describe("Dashboard", () => {
   it("mounts via main.tsx", async () => {
     vi.stubGlobal(
       "fetch",
-      vi.fn().mockResolvedValue({ ok: true, json: async () => [] }),
+      vi
+        .fn()
+        .mockImplementation(async (url: string) =>
+          url === "/api/model-runs/current"
+            ? { ok: false, status: 404 }
+            : { ok: true, json: async () => [] },
+        ),
     );
     const root = document.createElement("div");
     root.id = "root";

@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { Link, useParams } from "react-router-dom";
+import { AgentSteps, SectionsRead } from "../AgentSteps";
 import { EvaluationBadge } from "../EvaluationBadge";
 import { ModelsUsed } from "../ModelsUsed";
 import {
@@ -21,9 +22,10 @@ import {
 
 const SETTLING_MS = 60_000;
 
-// The agent still pays and finishes its run after it records the decision.
+// A waiting claim can be picked up at any time, and the agent still pays after it records the decision.
 function agentMayBeWorking(claim: ClaimDetail): boolean {
   return (
+    claim.status === "waiting" ||
     claim.status === "in_progress" ||
     (claim.decision !== null &&
       Date.now() - Date.parse(claim.decision.decidedAt) < SETTLING_MS)
@@ -269,7 +271,11 @@ export function ClaimPage({
                 )}
               </div>
             ) : (
-              <p style={{ color: "var(--ink-muted)" }}>No decision yet.</p>
+              <p className="muted">
+                {claim.status === "needs_handler"
+                  ? "The agent could not finish this claim, so a handler decides it."
+                  : "No decision yet."}
+              </p>
             )}
           </section>
 
@@ -304,25 +310,8 @@ export function ClaimPage({
             </div>
           </section>
 
-          <section className="panel">
-            <h3>Agent steps</h3>
-            {claim.steps.length === 0 ? (
-              <p style={{ color: "var(--ink-muted)" }}>No steps recorded.</p>
-            ) : (
-              <ul className="step-list" data-testid="steps-list">
-                {claim.steps.map((step) => (
-                  <li key={step.id} className="step-item">
-                    <div className="step-meta">
-                      <span className="mono">{step.kind}</span>
-                    </div>
-                    <div className="mono" style={{ fontSize: "0.85rem" }}>
-                      {step.text}
-                    </div>
-                  </li>
-                ))}
-              </ul>
-            )}
-          </section>
+          <SectionsRead steps={claim.steps} />
+          <AgentSteps steps={claim.steps} />
         </div>
       </div>
     </div>

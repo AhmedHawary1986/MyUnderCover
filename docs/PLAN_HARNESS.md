@@ -156,9 +156,9 @@ Success criteria, on a stub model:
 
 Success criteria:
 
-- [ ] Vitest tests cover the to-do list in all four states, an item changing on the next refresh, a page with no run yet, the sections read, two attempts on one claim, and both sets of instructions
-- [ ] Dashboard coverage stays at 80% or more
-- [ ] In the browser, the three pages follow the brand in light and dark mode and work at phone width
+- [x] Vitest tests cover the to-do list in all four states, an item changing on the next refresh, a page with no run yet, the sections read, two attempts on one claim, and both sets of instructions
+- [x] Dashboard coverage stays at 80% or more
+- [x] In the browser, the three pages follow the brand in light and dark mode and work at phone width
 
 ## Phase 6: End-to-end tests, a live trial and the documents
 

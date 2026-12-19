@@ -71,7 +71,15 @@ export function App() {
 
       <main>
         <Routes>
-          <Route path="/" element={<QueuePage evaluations={evaluations} />} />
+          <Route
+            path="/"
+            element={
+              <QueuePage
+                evaluations={evaluations}
+                onRefresh={refreshEvaluations}
+              />
+            }
+          />
           <Route
             path="/claims/:claimId"
             element={

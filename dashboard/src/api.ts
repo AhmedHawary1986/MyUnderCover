@@ -16,6 +16,26 @@ export interface ClaimQueueItem {
   modelsUsed: ModelUse[];
 }
 
+export interface TodoItem {
+  todoId: number;
+  position: number;
+  text: string;
+  claimId: string | null;
+  status: string;
+}
+
+export interface CurrentRun {
+  modelRunId: number;
+  model: string;
+  cap: number | null;
+  status: string;
+  startedAt: string;
+  finishedAt: string | null;
+  summary: string | null;
+  claimsRemaining: number;
+  todoItems: TodoItem[];
+}
+
 export interface ClaimEvaluation {
   claimId: string;
   correct: boolean | null;
@@ -152,9 +172,30 @@ export function formatStatus(status: string): string {
       return "Waiting for sign-off";
     case "decided":
       return "Decided";
+    case "needs_handler":
+      return "Left for a handler";
     default:
       return status;
   }
+}
+
+export function formatTodoStatus(status: string): string {
+  switch (status) {
+    case "to_do":
+      return "To do";
+    case "in_progress":
+      return "In progress";
+    case "done":
+      return "Done";
+    case "left_for_handler":
+      return "Left for a handler";
+    default:
+      return status;
+  }
+}
+
+export function formatRunStatus(status: string): string {
+  return status.charAt(0).toUpperCase() + status.slice(1);
 }
 
 export function formatDecision(decision: string | null): string {
@@ -187,6 +228,18 @@ async function fetchJson<T>(url: string, init?: RequestInit): Promise<T> {
 
 export function listClaims(): Promise<ClaimQueueItem[]> {
   return fetchJson<ClaimQueueItem[]>("/api/claims");
+}
+
+// Before the first run there is nothing to show, and the backend answers 404.
+export async function getCurrentRun(): Promise<CurrentRun | null> {
+  const response = await fetch("/api/model-runs/current");
+  if (response.status === 404) {
+    return null;
+  }
+  if (!response.ok) {
+    throw new Error(`Request failed: ${response.status}`);
+  }
+  return (await response.json()) as CurrentRun;
 }
 
 export function getClaim(claimId: string): Promise<ClaimDetail> {
