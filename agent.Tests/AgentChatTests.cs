@@ -78,6 +78,50 @@ public class AgentChatTests
     }
 
     [Fact]
+    public async Task QueueAgent_UsesStrictToolsAllTheWayDownAndRecordsItsCostOnTheRun()
+    {
+        var calls = new List<string>();
+        var backend = new ScriptedHttpHandler(async (_, path, body) =>
+        {
+            if (path == "/api/model-runs/7/model-calls")
+            {
+                calls.Add(body);
+            }
+
+            return (HttpStatusCode.OK, "{}");
+        });
+        var modelRequest = string.Empty;
+        var openRouter = new ScriptedHttpHandler(async (_, _, body) =>
+        {
+            modelRequest = body;
+            return (HttpStatusCode.OK, """{"id":"1","object":"chat.completion","created":1,"model":"m","provider":"P","choices":[{"index":0,"finish_reason":"stop","message":{"role":"assistant","content":"Summary."}}],"usage":{"prompt_tokens":10,"completion_tokens":5,"total_tokens":15,"cost":0.5}}""");
+        });
+        using var modelHttp = new HttpClient(openRouter);
+        var openAi = new OpenAIClient(new ApiKeyCredential("test"), new OpenAIClientOptions
+        {
+            Endpoint = new Uri("http://localhost/api/v1"),
+            Transport = new HttpClientPipelineTransport(modelHttp),
+        });
+        using var httpClient = new HttpClient(backend) { BaseAddress = new Uri("http://localhost:5000") };
+        using var chatClient = openAi.GetChatClient("m").AsIChatClient();
+
+        var summary = await new QueueAgent(httpClient, chatClient, 7, _ => { }).RunPassAsync(5);
+
+        Assert.Equal("Summary.", summary);
+        Assert.Contains("\"cost\":0.5", Assert.Single(calls));
+        using var sent = JsonDocument.Parse(modelRequest);
+        var tools = sent.RootElement.GetProperty("tools").EnumerateArray().Select(t => t.GetProperty("function")).ToList();
+        Assert.Equal(
+            ["list_waiting_claims", "get_todo_list", "add_todo_items", "update_todo_item", "work_claim"],
+            tools.Select(t => t.GetProperty("name").GetString()));
+        Assert.All(tools, t => Assert.True(t.GetProperty("strict").GetBoolean()));
+        var item = tools[2].GetProperty("parameters").GetProperty("properties").GetProperty("items").GetProperty("items");
+        Assert.False(item.GetProperty("additionalProperties").GetBoolean());
+        Assert.Equal(["text", "claimId"], item.GetProperty("required").EnumerateArray().Select(p => p.GetString()));
+        Assert.Equal(["string", "null"], item.GetProperty("properties").GetProperty("claimId").GetProperty("type").EnumerateArray().Select(p => p.GetString()));
+    }
+
+    [Fact]
     public void AgentConfig_UsesModelNameOverrideOrDefault()
     {
         Assert.Equal("deepseek/deepseek-v4.1-flash", AgentConfig.GetModelName(_ => null));

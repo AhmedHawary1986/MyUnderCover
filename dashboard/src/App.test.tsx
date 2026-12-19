@@ -481,13 +481,17 @@ describe("Dashboard", () => {
     });
   });
 
-  it("renders read-only agent instructions", async () => {
+  it("renders both sets of instructions read only", async () => {
     vi.stubGlobal(
       "fetch",
-      vi.fn().mockResolvedValue({
+      vi.fn().mockImplementation(async (url: string) => ({
         ok: true,
-        text: async () => "# UnderCover Agent Instructions\nWork from wording.",
-      }),
+        json: async () => [],
+        text: async () =>
+          url === "/api/agent/instructions/queue"
+            ? "# Running the Queue"
+            : "# Working a Claim",
+      })),
     );
 
     render(
@@ -497,8 +501,11 @@ describe("Dashboard", () => {
     );
 
     await waitFor(() => {
-      expect(screen.getByTestId("instructions-content").textContent).toContain(
-        "Work from wording.",
+      expect(screen.getByTestId("queue-instructions").textContent).toBe(
+        "# Running the Queue",
+      );
+      expect(screen.getByTestId("claim-instructions").textContent).toBe(
+        "# Working a Claim",
       );
     });
     expect(screen.queryByRole("textbox")).toBeNull();

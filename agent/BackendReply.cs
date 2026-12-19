@@ -7,7 +7,7 @@ public static class BackendReply
     private static readonly JsonSerializerOptions WebJson = new(JsonSerializerDefaults.Web);
 
     // A refusal goes back to the model as text, so it can read the reason and correct itself.
-    public static async Task<string> ReadForModelAsync(this HttpResponseMessage response, CancellationToken ct) =>
+    public static async Task<string> ReadForModelAsync(this HttpResponseMessage response, CancellationToken ct = default) =>
         response.IsSuccessStatusCode
             ? await response.Content.ReadAsStringAsync(ct)
             : $"Refused: {await response.ReadReasonAsync(ct)}";

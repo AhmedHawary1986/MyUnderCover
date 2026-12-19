@@ -230,6 +230,7 @@ a {
   gap: 0.5rem;
 }
 
+.muted,
 .muted-dash {
   color: var(--ink-muted);
 }

@@ -158,8 +158,11 @@ test.describe("UnderCover Claims Pilot", () => {
 
   test("instructions page is read only", async ({ page }) => {
     await page.goto("/instructions");
-    await expect(page.getByTestId("instructions-content")).toContainText(
-      "UnderCover Agent Instructions",
+    await expect(page.getByTestId("queue-instructions")).toContainText(
+      "Running the Queue",
+    );
+    await expect(page.getByTestId("claim-instructions")).toContainText(
+      "Working a Claim",
     );
     await expect(page.locator("textarea, input")).toHaveCount(0);
   });

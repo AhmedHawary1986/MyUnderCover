@@ -216,8 +216,10 @@ export function signOffClaim(
   });
 }
 
-export async function getAgentInstructions(): Promise<string> {
-  const response = await fetch("/api/agent/instructions");
+export async function getInstructions(
+  part: "queue" | "claim",
+): Promise<string> {
+  const response = await fetch(`/api/agent/instructions/${part}`);
   if (!response.ok) {
     throw new Error(`Request failed: ${response.status}`);
   }

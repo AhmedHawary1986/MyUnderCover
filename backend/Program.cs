@@ -61,6 +61,7 @@ app.MapGet("/api/claims", async (UnderCoverDbContext db) =>
         .OrderBy(c => c.QueuePosition)
         .Select(c => new ClaimQueueItemDto(
             c.ClaimId,
+            c.CustomerId,
             c.Customer!.Name,
             c.ClaimType,
             c.SubmittedOn,
@@ -281,9 +282,9 @@ app.MapGet("/api/agent/instructions/claim", () => ReadInstructions("claim_instru
     .WithName("GetClaimInstructions")
     .WithSummary("Returns the agent's instructions for working a claim as Markdown.");
 
-app.MapGet("/api/agent/instructions", () => ReadInstructions("claim_instructions.md"))
-    .WithName("GetAgentInstructions")
-    .WithSummary("Returns the agent's instructions as Markdown.");
+app.MapGet("/api/agent/instructions/queue", () => ReadInstructions("queue_instructions.md"))
+    .WithName("GetQueueInstructions")
+    .WithSummary("Returns the agent's instructions for running the queue as Markdown.");
 
 app.MapGet("/api/handlers", async (UnderCoverDbContext db) =>
 {

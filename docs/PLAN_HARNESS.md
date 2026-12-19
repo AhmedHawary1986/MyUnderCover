@@ -135,17 +135,17 @@ Success criteria, on a stub model:
 
 Success criteria, on a stub model:
 
-- [ ] The agent plans a list and works the claims in the order the model chose, not queue order
-- [ ] A run capped at two claims works two and leaves the rest waiting, even when the model asks for a third
-- [ ] A claim that fails does not stop the run, and the next claim is worked
-- [ ] A claim that fails once is tried again and decided in the same run
-- [ ] A claim that fails twice is left for a handler and is not started a third time
-- [ ] When the model finishes with a claim still waiting within the cap, the run continues and works it
-- [ ] When the queue agent's own model call fails, a new pass carries on without repeating a decided claim
-- [ ] Three passes with no progress stop the run with exit code 1 and leave no claim `in_progress`
-- [ ] A run of 25 claims finishes, past the library's default of 40 rounds
-- [ ] No message to the queue agent contains a customer's story or a document
-- [ ] `--cap 0`, `--cap abc`, and a cap together with a claim id print a usage line and start nothing
+- [x] The agent plans a list and works the claims in the order the model chose, not queue order
+- [x] A run capped at two claims works two and leaves the rest waiting, even when the model asks for a third
+- [x] A claim that fails does not stop the run, and the next claim is worked
+- [x] A claim that fails once is tried again and decided in the same run
+- [x] A claim that fails twice is left for a handler and is not started a third time
+- [x] When the model finishes with a claim still waiting within the cap, the run continues and works it
+- [x] When the queue agent's own model call fails, a new pass carries on without repeating a decided claim
+- [x] Three passes with no progress stop the run with exit code 1 and leave no claim `in_progress`
+- [x] A run of 25 claims finishes, past the library's default of 40 rounds
+- [x] No message to the queue agent contains a customer's story or a document
+- [x] `--cap 0`, `--cap abc`, and a cap together with a claim id print a usage line and start nothing
 
 ## Phase 5: The dashboard
 

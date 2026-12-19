@@ -1,5 +1,11 @@
 using UnderCover.Agent;
 
+if (AgentCommand.Parse(args) is not { } command)
+{
+    Console.Error.WriteLine(AgentCommand.Usage);
+    return 1;
+}
+
 EnvLoader.Load();
 
 var apiKey = Environment.GetEnvironmentVariable("OPENROUTER_API_KEY")
@@ -11,6 +17,6 @@ using var httpClient = new HttpClient { BaseAddress = new Uri(backendUrl) };
 using var chatClient = AgentConfig.CreateOpenRouterClient(apiKey, modelName);
 var runner = new AgentRunner(httpClient, chatClient, modelName, Console.WriteLine);
 
-var outcome = args.Length > 0 ? await runner.RunClaimAsync(args[0]) : await runner.RunQueueAsync();
+var outcome = command.ClaimId is { } claimId ? await runner.RunClaimAsync(claimId) : await runner.RunQueueAsync(command.Cap);
 Console.WriteLine(outcome.Summary);
 return outcome.Completed ? 0 : 1;

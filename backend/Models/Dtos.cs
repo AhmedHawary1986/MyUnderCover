@@ -2,6 +2,7 @@ namespace UnderCover.Backend.Models;
 
 public sealed record ClaimQueueItemDto(
     string ClaimId,
+    string CustomerId,
     string CustomerName,
     string ClaimType,
     string SubmittedOn,
