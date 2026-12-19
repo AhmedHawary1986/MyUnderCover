@@ -77,11 +77,29 @@ public class ReadApiTests(UnderCoverApiFactory factory) : IClassFixture<UnderCov
     }
 
     [Fact]
+    public async Task GetClaimHistory_Cus3005_ListsBothClaimsOnOurPlatformWithFilingDates()
+    {
+        var client = factory.CreateClient();
+
+        var rawJson = await client.GetStringAsync("/api/customers/CUS-3005/claim-history");
+
+        var history = JsonSerializer.Deserialize<ClaimHistoryDto>(rawJson, new JsonSerializerOptions(JsonSerializerDefaults.Web));
+        Assert.Equal(
+            [("CLM-1005", "2026-07-14", "open"), ("CLM-1006", "2026-08-25", "open")],
+            history!.ClaimsOnPlatform.Select(c => (c.ClaimId, c.FiledOn, c.Outcome)));
+        Assert.DoesNotContain("oliver.grant@example.com", rawJson, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain("303 555", rawJson);
+        Assert.DoesNotContain("Pearl Street", rawJson);
+        Assert.DoesNotContain("1982-09-09", rawJson);
+    }
+
+    [Fact]
     public async Task UnknownIds_Return404()
     {
         var client = factory.CreateClient();
 
         Assert.Equal(HttpStatusCode.NotFound, (await client.GetAsync("/api/claims/CLM-9999")).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await client.GetAsync("/api/claims/CLM-9999/file")).StatusCode);
         Assert.Equal(HttpStatusCode.NotFound, (await client.GetAsync("/api/policies/POL-9999")).StatusCode);
         Assert.Equal(HttpStatusCode.NotFound, (await client.GetAsync("/api/customers/CUS-9999/claim-history")).StatusCode);
     }

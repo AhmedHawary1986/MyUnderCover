@@ -64,6 +64,23 @@ public sealed record ClaimDetailDto(
     long? ModelDurationMs,
     List<ModelUse> ModelsUsed);
 
+public sealed record ClaimFileDto(
+    string ClaimId,
+    string PolicyId,
+    string CustomerId,
+    string CustomerName,
+    string ClaimType,
+    string SubmittedOn,
+    string IncidentDate,
+    string IncidentLocation,
+    string Summary,
+    string Story,
+    List<ClaimItem> Items,
+    decimal AmountClaimed,
+    List<ClaimDocument> Documents);
+
+public sealed record DocumentSectionDto(string SectionId, string Document, string Title);
+
 public sealed record PlanDto(
     string PlanId,
     string Name,
@@ -100,7 +117,16 @@ public sealed record ClaimHistoryDto(
     string CustomerId,
     string Name,
     string CustomerSince,
-    List<PreviousClaim> PreviousClaims);
+    List<PreviousClaim> PreviousClaims,
+    List<PlatformClaimDto> ClaimsOnPlatform);
+
+public sealed record PlatformClaimDto(
+    string ClaimId,
+    string FiledOn,
+    string IncidentDate,
+    string ClaimType,
+    string Summary,
+    string Outcome);
 
 public sealed record HandlerDto(
     string HandlerId,
@@ -129,5 +155,7 @@ public sealed record RecordModelCallRequest(string Model, string Provider, decim
 public sealed record PayClaimRequest(decimal Amount);
 
 public sealed record SignOffClaimRequest(string HandlerId);
+
+public sealed record ReseedDto(int WaitingClaims);
 
 public sealed record ErrorResponse(string Reason);

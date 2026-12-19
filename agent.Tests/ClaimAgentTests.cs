@@ -277,7 +277,7 @@ public class ClaimAgentTests
     [Fact]
     public void AgentConfig_UsesModelNameOverrideOrDefault()
     {
-        Assert.Equal("openai/gpt-6-luna", AgentConfig.GetModelName(_ => null));
+        Assert.Equal("deepseek/deepseek-v4.1-flash", AgentConfig.GetModelName(_ => null));
         Assert.Equal("openrouter/free", AgentConfig.GetModelName(k => k == "MODEL_NAME" ? "openrouter/free" : null));
     }
 

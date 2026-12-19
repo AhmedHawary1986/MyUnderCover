@@ -123,6 +123,35 @@ app.MapGet("/api/claims/{claimId}", async (string claimId, UnderCoverDbContext d
     .WithName("GetClaim")
     .WithSummary("Returns a single claim in full, including its decision, payment, and steps.");
 
+app.MapGet("/api/claims/{claimId}/file", async (string claimId, UnderCoverDbContext db) =>
+{
+    var claim = await db.Claims
+        .Include(c => c.Customer)
+        .FirstOrDefaultAsync(c => c.ClaimId == claimId);
+
+    if (claim is null)
+    {
+        return Results.NotFound();
+    }
+
+    return Results.Ok(new ClaimFileDto(
+        claim.ClaimId,
+        claim.PolicyId,
+        claim.CustomerId,
+        claim.Customer!.Name,
+        claim.ClaimType,
+        claim.SubmittedOn,
+        claim.IncidentDate,
+        claim.IncidentLocation,
+        claim.Summary,
+        claim.Story,
+        claim.Items,
+        claim.AmountClaimed,
+        claim.Documents));
+})
+    .WithName("GetClaimFile")
+    .WithSummary("Returns what the customer sent: the claim, its items, and its documents.");
+
 app.MapGet("/api/evaluations", async (UnderCoverDbContext db) =>
 {
     var answers = await AnswerKey.LoadAsync();
@@ -196,14 +225,42 @@ app.MapGet("/api/customers/{customerId}/claim-history", async (string customerId
         return Results.NotFound();
     }
 
+    var claimsOnPlatform = await db.Claims
+        .Where(c => c.CustomerId == customerId)
+        .OrderBy(c => c.SubmittedOn)
+        .Select(c => new PlatformClaimDto(
+            c.ClaimId,
+            c.SubmittedOn,
+            c.IncidentDate,
+            c.ClaimType,
+            c.Summary,
+            c.Decision != null ? c.Decision.Decision : "open"))
+        .ToListAsync();
+
     return Results.Ok(new ClaimHistoryDto(
         customer.CustomerId,
         customer.Name,
         customer.CustomerSince,
-        customer.PreviousClaims));
+        customer.PreviousClaims,
+        claimsOnPlatform));
 })
     .WithName("GetClaimHistory")
-    .WithSummary("Returns a customer's name and previous claims without contact details.");
+    .WithSummary("Returns a customer's earlier claims and their claims on our platform, without contact details.");
+
+app.MapGet("/api/documents/sections", () =>
+    Results.Ok(DocumentLibrary.Sections.Select(s => new DocumentSectionDto(s.SectionId, s.Document, s.Title))))
+    .WithName("ListDocumentSections")
+    .WithSummary("Lists the sections and topics of the claims manual and the policy wording.");
+
+app.MapGet("/api/documents/sections/{sectionId}", (string sectionId) =>
+{
+    var section = DocumentLibrary.Sections.FirstOrDefault(s => s.SectionId == sectionId);
+    return section is null
+        ? Results.NotFound(new ErrorResponse($"There is no section {sectionId}."))
+        : Results.Text(section.Text, "text/markdown");
+})
+    .WithName("GetDocumentSection")
+    .WithSummary("Returns one section or topic of the claims manual or the policy wording as Markdown.");
 
 app.MapGet("/api/policy-wording", () =>
 {
@@ -532,6 +589,17 @@ app.MapPost("/api/claims/{claimId}/sign-off", async (string claimId, SignOffClai
 })
     .WithName("SignOffClaim")
     .WithSummary("Signs off an over-limit approval and records the payment.");
+
+if (app.Environment.IsDevelopment())
+{
+    app.MapPost("/api/reseed", async (UnderCoverDbContext db) =>
+    {
+        await DatabaseSeeder.ReseedAsync(db);
+        return Results.Ok(new ReseedDto(await db.Claims.CountAsync(c => c.Status == "waiting")));
+    })
+        .WithName("ReseedClaims")
+        .WithSummary("Puts every claim back to waiting and clears the agent's work, keeping the log of model runs.");
+}
 
 app.Run();
 

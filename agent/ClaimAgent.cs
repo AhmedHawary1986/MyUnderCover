@@ -46,7 +46,7 @@ public enum ClaimOutcome
 
 public static class AgentConfig
 {
-    public const string DefaultModel = "openai/gpt-6-luna";
+    public const string DefaultModel = "deepseek/deepseek-v4.1-flash";
 
     public static string GetModelName(Func<string, string?>? getEnv = null)
     {

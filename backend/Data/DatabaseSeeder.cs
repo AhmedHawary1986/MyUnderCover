@@ -182,6 +182,22 @@ public static class DatabaseSeeder
         await db.SaveChangesAsync();
     }
 
+    public static async Task ReseedAsync(UnderCoverDbContext db)
+    {
+        await using var transaction = await db.Database.BeginTransactionAsync();
+        await db.ClaimSteps.ExecuteDeleteAsync();
+        await db.ClaimPayments.ExecuteDeleteAsync();
+        await db.ClaimDecisions.ExecuteDeleteAsync();
+        await db.Claims.ExecuteUpdateAsync(claims => claims
+            .SetProperty(c => c.Status, "waiting")
+            .SetProperty(c => c.CurrentThreadId, (string?)null)
+            .SetProperty(c => c.ModelCost, (decimal?)null)
+            .SetProperty(c => c.ModelDurationMs, (long?)null)
+            .SetProperty(c => c.ModelsUsed, new List<ModelUse>())
+            .SetProperty(c => c.ModelRunId, (int?)null));
+        await transaction.CommitAsync();
+    }
+
     private static T Deserialize<T>(string path)
     {
         var json = File.ReadAllText(path);
