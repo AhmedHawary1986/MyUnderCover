@@ -111,12 +111,12 @@ Success criteria:
 
 Success criteria, on a stub model:
 
-- [ ] The prompt contains the section titles and none of the text of a manual section
-- [ ] Reading a section records a `section_read` step with the document and title
-- [ ] A model error, a timeout and an answer with no decision each end in `FailClaim` with the reason, and none of them throws
-- [ ] An error after an approval leads to exactly one payment, and none for a payout that needs sign-off
-- [ ] A second attempt's first request contains nothing from the first attempt
-- [ ] Every tool call, result and failure is recorded as a step on the claim
+- [x] The prompt contains the section titles and none of the text of a manual section
+- [x] Reading a section records a `section_read` step with the document and title
+- [x] A model error, a timeout and an answer with no decision each end in `FailClaim` with the reason, and none of them throws
+- [x] An error after an approval leads to exactly one payment, and none for a payout that needs sign-off
+- [x] A second attempt's first request contains nothing from the first attempt
+- [x] Every tool call, result and failure is recorded as a step on the claim
 
 ## Phase 4: The queue agent
 

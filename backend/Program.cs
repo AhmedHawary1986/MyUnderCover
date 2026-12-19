@@ -277,19 +277,11 @@ app.MapGet("/api/documents/sections/{sectionId}", (string sectionId) =>
     .WithName("GetDocumentSection")
     .WithSummary("Returns one section or topic of the claims manual or the policy wording as Markdown.");
 
-app.MapGet("/api/policy-wording", () =>
-{
-    var text = File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "Content", "policy_wording_short.md"));
-    return Results.Text(text, "text/markdown");
-})
-    .WithName("GetPolicyWording")
-    .WithSummary("Returns the policy wording as Markdown.");
+app.MapGet("/api/agent/instructions/claim", () => ReadInstructions("claim_instructions.md"))
+    .WithName("GetClaimInstructions")
+    .WithSummary("Returns the agent's instructions for working a claim as Markdown.");
 
-app.MapGet("/api/agent/instructions", () =>
-{
-    var text = File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "Content", "agent_instructions.md"));
-    return Results.Text(text, "text/markdown");
-})
+app.MapGet("/api/agent/instructions", () => ReadInstructions("claim_instructions.md"))
     .WithName("GetAgentInstructions")
     .WithSummary("Returns the agent's instructions as Markdown.");
 
@@ -313,9 +305,9 @@ app.MapPost("/api/claims/{claimId}/steps", async (string claimId, RecordStepRequ
 {
     if (string.IsNullOrWhiteSpace(request.ThreadId) ||
         string.IsNullOrWhiteSpace(request.Text) ||
-        request.Kind is not ("tool_call" or "tool_result" or "note"))
+        request.Kind is not ("tool_call" or "tool_result" or "section_read" or "note"))
     {
-        return Results.BadRequest(new ErrorResponse("Valid threadId, kind (tool_call, tool_result, note), and text are required."));
+        return Results.BadRequest(new ErrorResponse("Valid threadId, kind (tool_call, tool_result, section_read, note), and text are required."));
     }
 
     var claimExists = await db.Claims.AnyAsync(c => c.ClaimId == claimId);
@@ -577,6 +569,9 @@ if (app.Environment.IsDevelopment())
 }
 
 app.Run();
+
+static IResult ReadInstructions(string fileName) =>
+    Results.Text(File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "Content", fileName)), "text/markdown");
 
 public sealed record HealthResponse(string Status);
 
