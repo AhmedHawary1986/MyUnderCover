@@ -42,28 +42,34 @@ MyUnderCover/
 ├── .env.example                  # Template for .env (API key, model, backend URL, DB connection)
 │
 ├── backend/                      # ASP.NET Core minimal API (UnderCover.Backend)
-│   ├── Program.cs                # Endpoints: claims, documents, decisions, payment rule
-│   ├── RunEndpoints.cs           # Endpoints: runs, to-do lists, starting and failing a claim
-│   ├── Models/                   # EF Core entities and API DTOs
+│   ├── Program.cs                # Startup
+│   ├── Endpoints/                # Claims, agent work, payments, runs, to-do lists, documents, reference data
+│   ├── Models/                   # EF Core entities, statuses and API DTOs
 │   ├── Data/                     # DbContext, database seeder, document sections, EF Core migrations
 │   ├── Content/                  # Instructions for running the queue and working a claim
 │   └── appsettings.json          # Connection string and logging config
 ├── backend.Tests/                # xUnit tests for health, read, and workflow APIs
 │
 ├── agent/                        # UnderCover Agent console app (Microsoft.Extensions.AI + OpenRouter)
+│   ├── Api/                      # Typed client for the backend
+│   ├── Harness/                  # The agent loop: limits, retries, strict tools, model cost
+│   ├── Tools/                    # The tools of the queue agent and the claim agent
 │   ├── AgentRunner.cs            # Starts, recovers and finishes a run
 │   ├── QueueAgent.cs             # Plans the run and hands out claims
 │   ├── ClaimAgent.cs             # Works one claim in a fresh conversation
 │   └── Program.cs                # Commands: the queue, a capped run, or one claim
-├── agent.Tests/                  # xUnit tests for the agent
+├── agent.Tests/                  # xUnit tests for the agent, and the architecture rules
+│
+├── shared/                       # Code the backend and the agent both use
 │
 ├── dashboard/                    # React + Vite claims handler dashboard
 │   └── src/
-│       ├── api.ts                # Typed API client and formatting helpers
-│       ├── RunPanel.tsx          # The current run and its to-do list
-│       ├── AgentSteps.tsx        # Sections read, and steps by attempt
-│       ├── App.tsx               # Routes and layout
-│       └── pages/                # QueuePage, ClaimPage (detail + sign-off), InstructionsPage
+│       ├── api/                  # Typed API client
+│       ├── claim/                # The parts of the claim page
+│       ├── components/           # Run panel, claims table, badges
+│       ├── pages/                # QueuePage, ClaimPage, InstructionsPage
+│       ├── format.ts             # Labels, money and dates
+│       └── App.tsx               # Routes and layout
 │
 ├── e2e/                          # Playwright end-to-end tests
 ├── data/                         # Seed data (claims, customers, policies, plans), evals, security cases
