@@ -1,120 +1,84 @@
-using System.Net.Http.Json;
-using Microsoft.Extensions.AI;
+using UnderCover.Agent.Api;
+using UnderCover.Agent.Harness;
+using UnderCover.Agent.Tools;
 
 namespace UnderCover.Agent;
 
 public sealed record RunOutcome(bool Completed, string Summary);
 
-public sealed class AgentRunner(HttpClient httpClient, IChatClient chatClient, string modelName, Action<string> log)
+// Starts a run, sees it through and records how it ended.
+public sealed class AgentRunner(UnderCoverApiClient api, AgentHarness harness, string modelName, Action<string> log)
 {
-    private const int MaxPassesWithoutProgress = 3;
-
     public async Task<RunOutcome> RunClaimAsync(string claimId)
     {
-        var claim = (await ListClaimsAsync()).FirstOrDefault(c => c.ClaimId == claimId);
-        if (claim is not { Status: "waiting" or "in_progress" })
+        var claim = (await api.ListClaimsAsync()).FirstOrDefault(c => c.ClaimId == claimId);
+        if (claim is null)
         {
-            return new RunOutcome(false, claim is null ? $"There is no claim {claimId}." : $"{claimId} is not waiting. Its status is {claim.Status}.");
+            return new RunOutcome(false, $"There is no claim {claimId}.");
         }
 
-        var runId = await StartRunAsync(cap: 1);
-        await AddClaimTodoAsync(runId, claimId);
-        var result = await WorkClaimAsync(runId, claimId);
-        if (result.Status == "waiting")
+        if (!CanBeWorked(claim))
         {
-            result = await WorkClaimAsync(runId, claimId);
+            return new RunOutcome(false, $"{claimId} is not waiting. Its status is {claim.Status.ToWireName()}.");
         }
 
-        return await FinishAsync(runId, result.Status is not null, result.FormatLine());
+        var run = await StartRunAsync(cap: 1);
+        await api.AddTodoItemsAsync(run.ModelRunId, new([new($"Work claim {claimId}", claimId)]));
+        var result = await run.WorkClaimAsync(claimId);
+        if (result.Status == ClaimStatus.Waiting)
+        {
+            result = await run.WorkClaimAsync(claimId);
+        }
+
+        return await FinishAsync(run.ModelRunId, result.Status is not null, result.FormatLine());
     }
 
-    // The queue agent plans and works the queue. This loop makes sure it misses nothing and recovers when it fails.
     public async Task<RunOutcome> RunQueueAsync(int? cap)
     {
-        if (!(await ListClaimsAsync()).Any(c => c.Status is "waiting" or "in_progress"))
+        if (!(await api.ListClaimsAsync()).Any(CanBeWorked))
         {
             return new RunOutcome(true, "No claims are waiting.");
         }
 
-        var runId = await StartRunAsync(cap);
-        var queueAgent = new QueueAgent(httpClient, chatClient, runId, log);
-        var run = await GetRunAsync();
-        var summary = string.Empty;
-        var passesWithoutProgress = 0;
-        while (run.ClaimsRemaining > 0 && passesWithoutProgress < MaxPassesWithoutProgress)
-        {
-            var attemptedBefore = queueAgent.ClaimsAttempted;
-            try
-            {
-                summary = await queueAgent.RunPassAsync(run.ClaimsRemaining);
-            }
-            catch (Exception ex)
-            {
-                summary = string.Empty;
-                log($"The queue agent failed: {ex.Message}");
-            }
+        var run = await StartRunAsync(cap);
+        var queueAgent = new QueueAgent(api, harness, run);
+        var passes = new PassLoop(ex => log($"The queue agent failed: {ex.Message}"));
+        var summary = await passes.RunAsync(
+            countRemaining: async () => (await api.GetCurrentRunAsync()).ClaimsRemaining,
+            runPass: queueAgent.RunPassAsync,
+            countAttempts: () => run.ClaimsAttempted);
 
-            passesWithoutProgress = queueAgent.ClaimsAttempted > attemptedBefore ? 0 : passesWithoutProgress + 1;
-            run = await GetRunAsync();
-        }
-
-        var completed = run.ClaimsRemaining == 0;
-        if (!completed || string.IsNullOrWhiteSpace(summary))
-        {
-            summary = Summarize(run, completed);
-        }
-
-        return await FinishAsync(runId, completed, summary);
+        var current = await api.GetCurrentRunAsync();
+        var completed = current.ClaimsRemaining == 0;
+        return await FinishAsync(
+            run.ModelRunId,
+            completed,
+            completed && !string.IsNullOrWhiteSpace(summary) ? summary : Summarize(current));
     }
 
-    private static string Summarize(CurrentRun run, bool completed)
+    // Starting a run puts back a claim that an earlier run left in progress.
+    private static bool CanBeWorked(ClaimQueueItem claim) =>
+        claim.Status is ClaimStatus.Waiting or ClaimStatus.InProgress;
+
+    private static string Summarize(CurrentRun run)
     {
-        var claims = run.TodoItems.Where(t => t.ClaimId is not null).ToList();
-        var leftForHandler = claims.Where(t => t.Status == "left_for_handler").Select(t => t.ClaimId).ToList();
-        var summary = $"{claims.Count(t => t.Status == "done")} claims decided. Left for a handler: {(leftForHandler.Count == 0 ? "none" : string.Join(", ", leftForHandler))}.";
-        return completed
+        var decided = run.TodoItems.Count(t => t is { ClaimId: not null, Status: TodoStatus.Done });
+        var leftForHandler = run.TodoItems.Where(t => t.Status == TodoStatus.LeftForHandler).Select(t => t.ClaimId).ToList();
+        var summary = $"{decided} claims decided. Left for a handler: {(leftForHandler.Count == 0 ? "none" : string.Join(", ", leftForHandler))}.";
+        return run.ClaimsRemaining == 0
             ? summary
-            : $"The run stopped after {MaxPassesWithoutProgress} passes with no progress. {summary} {run.ClaimsRemaining} claims it could have worked are still waiting.";
+            : $"The run stopped after {PassLoop.MaxPassesWithoutProgress} passes with no progress. {summary} {run.ClaimsRemaining} claims it could have worked are still waiting.";
     }
 
-    private async Task AddClaimTodoAsync(int runId, string claimId)
+    private async Task<RunContext> StartRunAsync(int? cap)
     {
-        var items = new[] { new { text = $"Work claim {claimId}", claimId } };
-        (await httpClient.PostAsJsonAsync($"/api/model-runs/{runId}/todos", new { items })).EnsureSuccessStatusCode();
-    }
-
-    private async Task<ClaimRunResult> WorkClaimAsync(int runId, string claimId)
-    {
-        var result = await new ClaimAgent(httpClient, chatClient, runId).RunAsync(claimId, Guid.NewGuid().ToString("N"));
-        log(result.FormatLine());
-        return result;
-    }
-
-    private async Task<List<ClaimQueueItem>> ListClaimsAsync() =>
-        await httpClient.GetFromJsonAsync<List<ClaimQueueItem>>("/api/claims") ?? [];
-
-    private async Task<CurrentRun> GetRunAsync() =>
-        (await httpClient.GetFromJsonAsync<CurrentRun>("/api/model-runs/current"))!;
-
-    private async Task<int> StartRunAsync(int? cap)
-    {
-        var response = await httpClient.PostAsJsonAsync("/api/model-runs", new { model = modelName, cap });
-        response.EnsureSuccessStatusCode();
-        return (await response.Content.ReadFromJsonAsync<StartedRun>())!.ModelRunId;
+        var started = await api.StartRunAsync(new(modelName, cap));
+        return new RunContext(api, new ClaimAgent(api, harness, started.ModelRunId), started.ModelRunId, log);
     }
 
     private async Task<RunOutcome> FinishAsync(int runId, bool completed, string summary)
     {
-        var status = completed ? "finished" : "stopped";
-        (await httpClient.PostAsJsonAsync($"/api/model-runs/{runId}/finish", new { status, summary })).EnsureSuccessStatusCode();
+        await api.FinishRunAsync(runId, new(completed ? RunStatus.Finished : RunStatus.Stopped, summary));
         return new RunOutcome(completed, summary);
     }
-
-    private sealed record ClaimQueueItem(string ClaimId, string Status);
-
-    private sealed record StartedRun(int ModelRunId);
-
-    private sealed record CurrentRun(int ClaimsRemaining, List<TodoEntry> TodoItems);
-
-    private sealed record TodoEntry(string? ClaimId, string Status);
 }

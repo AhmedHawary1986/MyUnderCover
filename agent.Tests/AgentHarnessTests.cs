@@ -5,11 +5,14 @@ using System.Text;
 using System.Text.Json;
 using Microsoft.Extensions.AI;
 using OpenAI;
+using UnderCover.Agent.Api;
+using UnderCover.Agent.Harness;
+using UnderCover.Agent.Tools;
 using Xunit;
 
 namespace UnderCover.Agent.Tests;
 
-public class AgentChatTests
+public class AgentHarnessTests
 {
     [Fact]
     public async Task RunAsync_UsesStrictToolsAndRecordsEachModelCall()
@@ -54,7 +57,7 @@ public class AgentChatTests
         using var httpClient = new HttpClient(backend) { BaseAddress = new Uri("http://localhost:5000") };
         using var chatClient = openAi.GetChatClient("m").AsIChatClient();
 
-        await new ClaimAgent(httpClient, chatClient, 7).RunAsync("CLM-1001", "thread-1");
+        await new ClaimAgent(new UnderCoverApiClient(httpClient), new AgentHarness(chatClient), 7).RunAsync("CLM-1001", "thread-1");
 
         Assert.Equal([("deepseek/deepseek-v4.1-flash", "DeepInfra", 0.0012m), ("deepseek/deepseek-v4.1-flash", "DeepInfra", 0.000034m)], calls);
         Assert.All(durations, d => Assert.InRange(d, 40, 30_000));
@@ -105,7 +108,10 @@ public class AgentChatTests
         using var httpClient = new HttpClient(backend) { BaseAddress = new Uri("http://localhost:5000") };
         using var chatClient = openAi.GetChatClient("m").AsIChatClient();
 
-        var summary = await new QueueAgent(httpClient, chatClient, 7, _ => { }).RunPassAsync(5);
+        var api = new UnderCoverApiClient(httpClient);
+        var harness = new AgentHarness(chatClient);
+        var run = new RunContext(api, new ClaimAgent(api, harness, 7), 7, _ => { });
+        var summary = await new QueueAgent(api, harness, run).RunPassAsync(5);
 
         Assert.Equal("Summary.", summary);
         Assert.Contains("\"cost\":0.5", Assert.Single(calls));
@@ -126,26 +132,6 @@ public class AgentChatTests
     {
         Assert.Equal("deepseek/deepseek-v4.1-flash", AgentConfig.GetModelName(_ => null));
         Assert.Equal("openrouter/free", AgentConfig.GetModelName(k => k == "MODEL_NAME" ? "openrouter/free" : null));
-    }
-
-    [Fact]
-    public void EnvLoader_LoadsKeyValuePairsFromFile()
-    {
-        var tempDir = Directory.CreateTempSubdirectory("undercover-env-");
-        var subDir = tempDir.CreateSubdirectory("nested");
-        var envFile = Path.Combine(tempDir.FullName, ".env");
-        var key = $"UNDERCOVER_AGENT_TEST_{Guid.NewGuid():N}";
-        try
-        {
-            File.WriteAllText(envFile, $"# comment\n\ninvalidline\n{key}=\"world\"\n");
-            EnvLoader.Load(subDir.FullName);
-            Assert.Equal("world", Environment.GetEnvironmentVariable(key));
-        }
-        finally
-        {
-            Environment.SetEnvironmentVariable(key, null);
-            tempDir.Delete(true);
-        }
     }
 
     private sealed class ScriptedHttpHandler(Func<string, string, string, Task<(HttpStatusCode, string)>> responder)

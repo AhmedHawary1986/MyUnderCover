@@ -1,5 +1,7 @@
 using System.Net.Http.Json;
 using Microsoft.Extensions.AI;
+using UnderCover.Agent.Api;
+using UnderCover.Agent.Harness;
 using UnderCover.Backend.Models;
 using UnderCover.Backend.Tests;
 using Xunit;
@@ -15,10 +17,9 @@ public class ClaimAgentTests(UnderCoverApiFactory factory) : IClassFixture<Under
     public async Task InitializeAsync()
     {
         (await _backend.PostAsync("/api/reseed", null)).EnsureSuccessStatusCode();
-        var run = await _backend.PostAsJsonAsync("/api/model-runs", new StartModelRunRequest("test/model", null));
-        _runId = (await run.Content.ReadFromJsonAsync<ModelRunDto>())!.ModelRunId;
-        var items = new AddTodoItemsRequest([new NewTodoItem("Work claim CLM-1001", "CLM-1001")]);
-        (await _backend.PostAsJsonAsync($"/api/model-runs/{_runId}/todos", items)).EnsureSuccessStatusCode();
+        var api = new UnderCoverApiClient(_backend);
+        _runId = (await api.StartRunAsync(new("test/model", null))).ModelRunId;
+        await api.AddTodoItemsAsync(_runId, new([new("Work claim CLM-1001", "CLM-1001")]));
     }
 
     public Task DisposeAsync() => Task.CompletedTask;
@@ -46,6 +47,7 @@ public class ClaimAgentTests(UnderCoverApiFactory factory) : IClassFixture<Under
             ["tool_call", "tool_result", "tool_call", "tool_result", "tool_call", "tool_result", "tool_call", "section_read", "tool_call", "tool_result", "tool_call", "tool_result"],
             claim.Steps.Select(s => s.Kind));
         Assert.Equal("Claims manual: Wild animals", claim.Steps.Single(s => s.Kind == "section_read").Text);
+        Assert.StartsWith("get_claim: {\"claimId\":\"CLM-1001\",", claim.Steps[1].Text);
         Assert.All(claim.Steps, s => Assert.Equal("t-1", s.ThreadId));
         Assert.Equal(ReasoningEffort.Low, model.Requests[0].Options.Reasoning?.Effort);
     }
@@ -90,7 +92,7 @@ public class ClaimAgentTests(UnderCoverApiFactory factory) : IClassFixture<Under
 
         var result = await RunAsync(model, "t-1", TimeSpan.FromSeconds(1.2));
 
-        Assert.Equal("waiting", result.Status);
+        Assert.Equal(Api.ClaimStatus.Waiting, result.Status);
         await AssertFailedAsync("The attempt took longer than 0.02 minutes.");
     }
 
@@ -174,7 +176,7 @@ public class ClaimAgentTests(UnderCoverApiFactory factory) : IClassFixture<Under
         var answers = model.Requests[^1].ToolResults.ToList();
         Assert.Equal("Refused: A declined or referred claim must have a payout of $0.00.", answers[0]);
         Assert.Equal("Refused: There is no section manual-99.", answers[1]);
-        Assert.Equal("Refused: 404 Not Found", answers[2]);
+        Assert.Equal("Refused: There is no policy ..%2Fevaluations.", answers[2]);
         Assert.Contains((await ClaimAsync()).Steps, s => s.Text.StartsWith("pay_claim failed:"));
     }
 
@@ -183,14 +185,17 @@ public class ClaimAgentTests(UnderCoverApiFactory factory) : IClassFixture<Under
     {
         var model = new StubModel(_ => Say("Done."));
 
-        var result = await new ClaimAgent(_backend, model, _runId).RunAsync("CLM-1002", "t-1");
+        var result = await CreateAgent(model).RunAsync("CLM-1002", "t-1");
 
         Assert.Equal("CLM-1002 | not started: Claim CLM-1002 is not on the run's to-do list. Add it first.", result.FormatLine());
         Assert.Empty(model.Requests);
     }
 
     private Task<ClaimRunResult> RunAsync(StubModel model, string threadId, TimeSpan? timeLimit = null) =>
-        new ClaimAgent(_backend, model, _runId, timeLimit).RunAsync("CLM-1001", threadId);
+        CreateAgent(model, timeLimit).RunAsync("CLM-1001", threadId);
+
+    private ClaimAgent CreateAgent(StubModel model, TimeSpan? timeLimit = null) =>
+        new(new UnderCoverApiClient(_backend), new AgentHarness(model), _runId, timeLimit);
 
     private async Task<ClaimDetailDto> ClaimAsync() =>
         (await _backend.GetFromJsonAsync<ClaimDetailDto>("/api/claims/CLM-1001"))!;

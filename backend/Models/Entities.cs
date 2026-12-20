@@ -114,7 +114,7 @@ public sealed class Claim
     public List<ClaimItem> Items { get; set; } = [];
     public decimal AmountClaimed { get; set; }
     public List<ClaimDocument> Documents { get; set; } = [];
-    public string Status { get; set; } = "waiting";
+    public string Status { get; set; } = ClaimStatus.Waiting;
     public int QueuePosition { get; set; }
     public string? CurrentThreadId { get; set; }
     public int FailedAttempts { get; set; }
@@ -143,7 +143,7 @@ public sealed class ModelRun
     public int DecidedClaims { get; set; }
     public int CorrectClaims { get; set; }
     public int? Cap { get; set; }
-    public string Status { get; set; } = "running";
+    public string Status { get; set; } = RunStatus.Running;
     public DateTimeOffset? FinishedAt { get; set; }
     public string? Summary { get; set; }
 
@@ -157,7 +157,7 @@ public sealed class TodoItem
     public int Position { get; set; }
     public string Text { get; set; } = string.Empty;
     public string? ClaimId { get; set; }
-    public string Status { get; set; } = "to_do";
+    public string Status { get; set; } = TodoStatus.ToDo;
 }
 
 public sealed class ClaimItem

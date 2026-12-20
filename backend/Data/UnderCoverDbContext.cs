@@ -1,14 +1,10 @@
-using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
-using Microsoft.EntityFrameworkCore.ChangeTracking;
 using UnderCover.Backend.Models;
 
 namespace UnderCover.Backend.Data;
 
 public class UnderCoverDbContext(DbContextOptions<UnderCoverDbContext> options) : DbContext(options)
 {
-    private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web);
-
     public DbSet<CompanySettings> CompanySettings => Set<CompanySettings>();
     public DbSet<Plan> Plans => Set<Plan>();
     public DbSet<AddOn> AddOns => Set<AddOn>();
@@ -28,11 +24,7 @@ public class UnderCoverDbContext(DbContextOptions<UnderCoverDbContext> options) 
         {
             e.HasKey(x => x.Id);
             e.Property(x => x.PayoutApprovalLimit).HasPrecision(18, 2);
-            e.Property(x => x.DeductibleAppliesTo)
-                .HasConversion(
-                    v => JsonSerializer.Serialize(v, JsonOptions),
-                    v => JsonSerializer.Deserialize<List<string>>(v, JsonOptions) ?? new(),
-                    CreateListComparer<string>());
+            e.Property(x => x.DeductibleAppliesTo).HasJsonConversion();
         });
 
         modelBuilder.Entity<Plan>(e =>
@@ -62,34 +54,16 @@ public class UnderCoverDbContext(DbContextOptions<UnderCoverDbContext> options) 
         modelBuilder.Entity<Customer>(e =>
         {
             e.HasKey(x => x.CustomerId);
-            e.Property(x => x.Address)
-                .HasConversion(
-                    v => JsonSerializer.Serialize(v, JsonOptions),
-                    v => JsonSerializer.Deserialize<CustomerAddress>(v, JsonOptions) ?? new());
-            e.Property(x => x.PreviousClaims)
-                .HasConversion(
-                    v => JsonSerializer.Serialize(v, JsonOptions),
-                    v => JsonSerializer.Deserialize<List<PreviousClaim>>(v, JsonOptions) ?? new(),
-                    CreateListComparer<PreviousClaim>());
+            e.Property(x => x.Address).HasJsonConversion();
+            e.Property(x => x.PreviousClaims).HasJsonConversion();
         });
 
         modelBuilder.Entity<Policy>(e =>
         {
             e.HasKey(x => x.PolicyId);
-            e.Property(x => x.AddOns)
-                .HasConversion(
-                    v => JsonSerializer.Serialize(v, JsonOptions),
-                    v => JsonSerializer.Deserialize<List<string>>(v, JsonOptions) ?? new(),
-                    CreateListComparer<string>());
-            e.Property(x => x.Trip)
-                .HasConversion(
-                    v => JsonSerializer.Serialize(v, JsonOptions),
-                    v => JsonSerializer.Deserialize<PolicyTrip>(v, JsonOptions) ?? new());
-            e.Property(x => x.Travelers)
-                .HasConversion(
-                    v => JsonSerializer.Serialize(v, JsonOptions),
-                    v => JsonSerializer.Deserialize<List<string>>(v, JsonOptions) ?? new(),
-                    CreateListComparer<string>());
+            e.Property(x => x.AddOns).HasJsonConversion();
+            e.Property(x => x.Trip).HasJsonConversion();
+            e.Property(x => x.Travelers).HasJsonConversion();
             e.HasOne(x => x.Plan).WithMany().HasForeignKey(x => x.PlanId).OnDelete(DeleteBehavior.Restrict);
             e.HasOne(x => x.Customer).WithMany().HasForeignKey(x => x.CustomerId).OnDelete(DeleteBehavior.Restrict);
         });
@@ -101,21 +75,9 @@ public class UnderCoverDbContext(DbContextOptions<UnderCoverDbContext> options) 
             e.Property(x => x.Status).IsConcurrencyToken();
             e.Property(x => x.CurrentThreadId).IsConcurrencyToken();
             e.Property(x => x.ModelCost).HasPrecision(18, 10);
-            e.Property(x => x.ModelsUsed)
-                .HasConversion(
-                    v => JsonSerializer.Serialize(v, JsonOptions),
-                    v => JsonSerializer.Deserialize<List<ModelUse>>(v, JsonOptions) ?? new(),
-                    CreateListComparer<ModelUse>());
-            e.Property(x => x.Items)
-                .HasConversion(
-                    v => JsonSerializer.Serialize(v, JsonOptions),
-                    v => JsonSerializer.Deserialize<List<ClaimItem>>(v, JsonOptions) ?? new(),
-                    CreateListComparer<ClaimItem>());
-            e.Property(x => x.Documents)
-                .HasConversion(
-                    v => JsonSerializer.Serialize(v, JsonOptions),
-                    v => JsonSerializer.Deserialize<List<ClaimDocument>>(v, JsonOptions) ?? new(),
-                    CreateListComparer<ClaimDocument>());
+            e.Property(x => x.ModelsUsed).HasJsonConversion();
+            e.Property(x => x.Items).HasJsonConversion();
+            e.Property(x => x.Documents).HasJsonConversion();
             e.HasOne(x => x.Policy).WithMany().HasForeignKey(x => x.PolicyId).OnDelete(DeleteBehavior.Restrict);
             e.HasOne(x => x.Customer).WithMany().HasForeignKey(x => x.CustomerId).OnDelete(DeleteBehavior.Restrict);
             e.HasOne(x => x.ModelRun).WithMany().HasForeignKey(x => x.ModelRunId).OnDelete(DeleteBehavior.SetNull);
@@ -158,10 +120,4 @@ public class UnderCoverDbContext(DbContextOptions<UnderCoverDbContext> options) 
             e.Property(x => x.Amount).HasPrecision(18, 2);
         });
     }
-
-    private static ValueComparer<List<T>> CreateListComparer<T>() =>
-        new(
-            (a, b) => JsonSerializer.Serialize(a, JsonOptions) == JsonSerializer.Serialize(b, JsonOptions),
-            v => JsonSerializer.Serialize(v, JsonOptions).GetHashCode(),
-            v => JsonSerializer.Deserialize<List<T>>(JsonSerializer.Serialize(v, JsonOptions), JsonOptions) ?? new());
 }

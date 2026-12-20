@@ -1,0 +1,57 @@
+using System.Diagnostics;
+using Microsoft.Extensions.AI;
+
+namespace UnderCover.Agent.Harness;
+
+// Runs an agent: the model calls tools until it is done. It knows nothing about claims.
+public sealed class AgentHarness(IChatClient chatClient)
+{
+    // Returns the agent's closing message.
+    public async Task<string> RunAsync(AgentTask task, CancellationToken cancellationToken = default)
+    {
+        using var limit = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        limit.CancelAfter(task.TimeLimit);
+        try
+        {
+            var response = await BuildClient(task).GetResponseAsync(
+                [new(ChatRole.System, task.Instructions), new(ChatRole.User, task.Prompt)],
+                CreateOptions(task),
+                limit.Token);
+            return response.Messages[^1].Text;
+        }
+        catch (OperationCanceledException ex) when (limit.IsCancellationRequested && !cancellationToken.IsCancellationRequested)
+        {
+            throw new TimeoutException($"The attempt took longer than {task.TimeLimit.TotalMinutes:0.##} minutes.", ex);
+        }
+    }
+
+    private IChatClient BuildClient(AgentTask task) =>
+        new ChatClientBuilder(chatClient)
+            .UseFunctionInvocation(configure: client =>
+            {
+                client.IncludeDetailedErrors = true;
+                client.MaximumIterationsPerRequest = task.MaxToolRounds;
+                client.FunctionInvoker = task.InvokeTool;
+            })
+            .Use(
+                async (messages, options, inner, ct) =>
+                {
+                    var stopwatch = Stopwatch.StartNew();
+                    var response = await inner.GetResponseAsync(messages, options, ct);
+                    if (OpenRouter.ReadModelCall(response, stopwatch.ElapsedMilliseconds) is { } call)
+                    {
+                        await task.RecordModelCall(call, ct);
+                    }
+
+                    return response;
+                },
+                null)
+            .Build(task.Services);
+
+    private static ChatOptions CreateOptions(AgentTask task) => new()
+    {
+        Tools = [.. task.Tools],
+        Reasoning = new ReasoningOptions { Effort = ReasoningEffort.Low },
+        RawRepresentationFactory = _ => OpenRouter.CreateStrictRoutingOptions(),
+    };
+}

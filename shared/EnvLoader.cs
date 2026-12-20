@@ -1,4 +1,4 @@
-namespace UnderCover.Agent;
+namespace UnderCover.Shared;
 
 public static class EnvLoader
 {
@@ -18,7 +18,7 @@ public static class EnvLoader
         }
     }
 
-    public static void LoadFile(string filePath)
+    private static void LoadFile(string filePath)
     {
         foreach (var rawLine in File.ReadAllLines(filePath))
         {

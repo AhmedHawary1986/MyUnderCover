@@ -163,6 +163,8 @@ public sealed record FinishModelRunRequest(string Status, string Summary);
 
 public sealed record FailClaimRequest(string ThreadId, string Reason);
 
+public sealed record StartedClaimDto(string ClaimId, string Status, string ThreadId);
+
 public sealed record FailedClaimDto(string ClaimId, string Status, int FailedAttempts);
 
 public sealed record ModelRunDto(int ModelRunId);
@@ -188,3 +190,5 @@ public sealed record SignOffClaimRequest(string HandlerId);
 public sealed record ReseedDto(int WaitingClaims);
 
 public sealed record ErrorResponse(string Reason);
+
+public sealed record HealthResponse(string Status);

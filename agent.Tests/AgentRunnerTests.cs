@@ -1,5 +1,7 @@
 using System.Net.Http.Json;
 using Microsoft.Extensions.AI;
+using UnderCover.Agent.Api;
+using UnderCover.Agent.Harness;
 using UnderCover.Backend.Models;
 using UnderCover.Backend.Tests;
 using Xunit;
@@ -285,7 +287,7 @@ public class AgentRunnerTests(UnderCoverApiFactory factory) : IClassFixture<Unde
         };
     });
 
-    private AgentRunner Runner(StubModel model) => new(_backend, model, "test/model", _log.Add);
+    private AgentRunner Runner(StubModel model) => new(new UnderCoverApiClient(_backend), new AgentHarness(model), "test/model", _log.Add);
 
     private Task<RunOutcome> RunAsync(StubModel model, int? cap) => Runner(model).RunQueueAsync(cap);
 
