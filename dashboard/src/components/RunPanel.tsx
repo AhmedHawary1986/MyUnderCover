@@ -1,5 +1,6 @@
 import { Link } from "react-router-dom";
-import { type CurrentRun, formatRunStatus, formatTodoStatus } from "./api";
+import type { CurrentRun } from "../api/types";
+import { RunBadge, TodoBadge } from "./Badges";
 
 export function RunPanel({ run }: { run: CurrentRun | null }) {
   if (!run) {
@@ -21,9 +22,7 @@ export function RunPanel({ run }: { run: CurrentRun | null }) {
     <section className="panel" aria-label="Current run">
       <div className="panel-heading">
         <h2>{run.status === "running" ? "Current run" : "Latest run"}</h2>
-        <span className={`badge badge-run-${run.status}`}>
-          {formatRunStatus(run.status)}
-        </span>
+        <RunBadge status={run.status} />
       </div>
       <p className="muted">
         <span className="mono model-name">{run.model}</span> ·{" "}
@@ -36,7 +35,7 @@ export function RunPanel({ run }: { run: CurrentRun | null }) {
       ) : (
         <ol className="todo-list" data-testid="todo-list">
           {run.todoItems.map((item) => (
-            <li key={item.todoId} className="step-item todo-item">
+            <li key={item.todoId} className="card todo-item">
               <div>
                 {item.claimId && (
                   <Link className="mono" to={`/claims/${item.claimId}`}>
@@ -45,9 +44,7 @@ export function RunPanel({ run }: { run: CurrentRun | null }) {
                 )}
                 <div>{item.text}</div>
               </div>
-              <span className={`badge badge-todo-${item.status}`}>
-                {formatTodoStatus(item.status)}
-              </span>
+              <TodoBadge status={item.status} />
             </li>
           ))}
         </ol>

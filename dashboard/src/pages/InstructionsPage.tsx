@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { getInstructions } from "../api";
+import { getInstructions } from "../api/client";
 
 export function InstructionsPage() {
   const [queue, setQueue] = useState("");
