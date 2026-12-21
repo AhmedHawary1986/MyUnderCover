@@ -18,6 +18,8 @@ dotnet run --project agent -- --cap 5    # at most five claims
 dotnet run --project agent -- CLM-1001   # one claim
 ```
 
+To trace the agent in Langfuse, set `LANGFUSE_ENABLED=true` with `LANGFUSE_BASE_URL`, `LANGFUSE_PUBLIC_KEY` and `LANGFUSE_SECRET_KEY` in `.env`.
+
 Put every claim back in the queue, with `npm run dev` running:
 
 ```powershell
@@ -39,7 +41,7 @@ MyUnderCover/
 ├── UnderCover.sln                # .NET solution (backend, agent, and their test projects)
 ├── package.json                  # Root npm workspace: dev, check, and hook scripts
 ├── dotnet-tools.json             # Local .NET tools (e.g. EF Core CLI)
-├── .env.example                  # Template for .env (API key, model, backend URL, DB connection)
+├── .env.example                  # Template for .env (API key, model, backend URL, DB connection, Langfuse)
 │
 ├── backend/                      # ASP.NET Core minimal API (UnderCover.Backend)
 │   ├── Program.cs                # Startup
