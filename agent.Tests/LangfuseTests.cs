@@ -1,7 +1,9 @@
+using System.ClientModel.Primitives;
 using System.Diagnostics;
 using System.Text;
 using Microsoft.Extensions.AI;
 using Microsoft.Extensions.DependencyInjection;
+using ChatCompletion = OpenAI.Chat.ChatCompletion;
 using UnderCover.Agent.Harness;
 using Xunit;
 using static UnderCover.Agent.Tests.StubModel;
@@ -61,24 +63,67 @@ public class LangfuseTests
     [Fact]
     public async Task TheHarnessTracesTheConversationWithItsModelAndToolCalls()
     {
-        var activities = new List<Activity>();
-        using var listener = new ActivityListener
-        {
-            ShouldListenTo = source => source.Name == AgentHarness.TelemetrySourceName,
-            Sample = (ref ActivityCreationOptions<ActivityContext> _) => ActivitySamplingResult.AllDataAndRecorded,
-            ActivityStopped = activity =>
-            {
-                lock (activities)
-                {
-                    activities.Add(activity);
-                }
-            },
-        };
-        ActivitySource.AddActivityListener(listener);
-
+        using var recorder = new TraceRecorder();
         var model = new StubModel(request => request.Replies == 0 ? Call(("ping", new { })) : Say("All done."));
+        var name = await RunAsync(model);
+
+        var root = recorder.Agent(name);
+        Assert.Equal("run-7", root.GetTagItem("langfuse.session.id"));
+        Assert.Equal("Ping once.", root.GetTagItem("langfuse.observation.input"));
+        Assert.Equal("All done.", root.GetTagItem("langfuse.observation.output"));
+        Assert.Equal(ActivityStatusCode.Unset, root.Status);
+        var trace = recorder.Inside(root);
+        Assert.Equal(2, trace.Count(a => a.GetTagItem("gen_ai.operation.name") as string == "chat"));
+        Assert.Single(trace, a => a.DisplayName == "execute_tool ping");
+    }
+
+    [Fact]
+    public async Task AConversationThatFailsIsAnErrorInTheTrace()
+    {
+        using var recorder = new TraceRecorder();
+        var model = new StubModel((_, _) => throw new InvalidOperationException("The model is down."));
+        var name = $"FailTest{Guid.NewGuid():N}";
+
+        await Assert.ThrowsAsync<InvalidOperationException>(() => RunAsync(model, name));
+
+        var root = recorder.Agent(name);
+        Assert.Equal((ActivityStatusCode.Error, "The model is down."), (root.Status, root.StatusDescription));
+    }
+
+    [Fact]
+    public async Task AConversationThatTimesOutIsAnErrorInTheTrace()
+    {
+        using var recorder = new TraceRecorder();
+        var model = new StubModel(async (_, ct) =>
+        {
+            await Task.Delay(Timeout.Infinite, ct);
+            return Say("Never.");
+        });
+        var name = $"TimeoutTest{Guid.NewGuid():N}";
+
+        var ex = await Assert.ThrowsAsync<TimeoutException>(() => RunAsync(model, name, TimeSpan.FromMilliseconds(50)));
+
+        var root = recorder.Agent(name);
+        Assert.Equal((ActivityStatusCode.Error, ex.Message), (root.Status, root.StatusDescription));
+    }
+
+    [Fact]
+    public async Task EachModelCallCarriesItsCost()
+    {
+        using var recorder = new TraceRecorder();
+        var completion = ModelReaderWriter.Read<ChatCompletion>(BinaryData.FromString(
+            """{"id":"1","object":"chat.completion","created":1,"model":"m","provider":"P","choices":[{"index":0,"finish_reason":"stop","message":{"role":"assistant","content":"Done."}}],"usage":{"prompt_tokens":10,"completion_tokens":5,"total_tokens":15,"cost":0.0012}}"""));
+        var model = new StubModel(_ => new ChatResponse(new ChatMessage(ChatRole.Assistant, "Done.")) { RawRepresentation = completion });
+        var name = await RunAsync(model);
+
+        var chat = Assert.Single(recorder.Inside(recorder.Agent(name)), a => a.GetTagItem("gen_ai.operation.name") as string == "chat");
+        Assert.Equal("""{"total":0.0012}""", chat.GetTagItem("langfuse.observation.cost_details"));
+    }
+
+    private static async Task<string> RunAsync(StubModel model, string? name = null, TimeSpan? timeLimit = null)
+    {
+        name ??= $"TraceTest{Guid.NewGuid():N}";
         await using var services = new ServiceCollection().BuildServiceProvider();
-        var name = $"TraceTest{Guid.NewGuid():N}";
         await new AgentHarness(model).RunAsync(new AgentTask
         {
             Name = name,
@@ -89,19 +134,8 @@ public class LangfuseTests
             Services = services,
             InvokeTool = (context, ct) => context.Function.InvokeAsync(context.Arguments, ct),
             RecordModelCall = (_, _) => Task.CompletedTask,
+            TimeLimit = timeLimit ?? Timeout.InfiniteTimeSpan,
         });
-
-        List<Activity> trace;
-        lock (activities)
-        {
-            var root = activities.Single(a => a.DisplayName == $"invoke_agent {name}");
-            Assert.Equal("run-7", root.GetTagItem("langfuse.session.id"));
-            Assert.Equal("Ping once.", root.GetTagItem("langfuse.observation.input"));
-            Assert.Equal("All done.", root.GetTagItem("langfuse.observation.output"));
-            trace = activities.Where(a => a.TraceId == root.TraceId && a != root).ToList();
-        }
-
-        Assert.Equal(2, trace.Count(a => a.GetTagItem("gen_ai.operation.name") as string == "chat"));
-        Assert.Single(trace, a => a.DisplayName == "execute_tool ping");
+        return name;
     }
 }

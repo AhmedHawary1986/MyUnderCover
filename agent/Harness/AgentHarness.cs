@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.Text.Json;
 using Microsoft.Extensions.AI;
 
 namespace UnderCover.Agent.Harness;
@@ -8,7 +9,7 @@ public sealed class AgentHarness(IChatClient chatClient)
 {
     public const string TelemetrySourceName = "UnderCover.Agent.Harness";
 
-    private static readonly ActivitySource Telemetry = new(TelemetrySourceName);
+    internal static readonly ActivitySource Telemetry = new(TelemetrySourceName);
 
     // Returns the agent's closing message.
     public async Task<string> RunAsync(AgentTask task, CancellationToken cancellationToken = default)
@@ -27,7 +28,14 @@ public sealed class AgentHarness(IChatClient chatClient)
         }
         catch (OperationCanceledException ex) when (limit.IsCancellationRequested && !cancellationToken.IsCancellationRequested)
         {
-            throw new TimeoutException($"The attempt took longer than {task.TimeLimit.TotalMinutes:0.##} minutes.", ex);
+            var timeout = new TimeoutException($"The attempt took longer than {task.TimeLimit.TotalMinutes:0.##} minutes.", ex);
+            activity?.SetStatus(ActivityStatusCode.Error, timeout.Message);
+            throw timeout;
+        }
+        catch (Exception ex)
+        {
+            activity?.SetStatus(ActivityStatusCode.Error, ex.Message);
+            throw;
         }
     }
 
@@ -55,6 +63,8 @@ public sealed class AgentHarness(IChatClient chatClient)
                     var response = await inner.GetResponseAsync(messages, options, ct);
                     if (OpenRouter.ReadModelCall(response, stopwatch.ElapsedMilliseconds) is { } call)
                     {
+                        // The current span is the model call's.
+                        Activity.Current?.SetTag("langfuse.observation.cost_details", JsonSerializer.Serialize(new { total = call.Cost }));
                         await task.RecordModelCall(call, ct);
                     }
 

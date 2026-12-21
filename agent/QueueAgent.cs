@@ -18,7 +18,7 @@ public sealed class QueueAgent(UnderCoverApiClient api, AgentHarness harness, Ru
         return await harness.RunAsync(new AgentTask
         {
             Name = nameof(QueueAgent),
-            SessionId = $"run-{run.ModelRunId}",
+            SessionId = RunTrace.SessionId(run.ModelRunId),
             Instructions = await api.GetQueueInstructionsAsync(),
             Prompt = $"Work the queue now. This run can still work {claimsRemaining} claims.",
             Tools = QueueTools.All,

@@ -23,6 +23,7 @@ public sealed class AgentRunner(UnderCoverApiClient api, AgentHarness harness, s
         }
 
         var run = await StartRunAsync(cap: 1);
+        using var trace = new RunTrace(run.ModelRunId, $"Work claim {claimId}");
         await api.AddTodoItemsAsync(run.ModelRunId, new([new($"Work claim {claimId}", claimId)]));
         var result = await run.WorkClaimAsync(claimId);
         if (result.Status == ClaimStatus.Waiting)
@@ -30,7 +31,7 @@ public sealed class AgentRunner(UnderCoverApiClient api, AgentHarness harness, s
             result = await run.WorkClaimAsync(claimId);
         }
 
-        return await FinishAsync(run.ModelRunId, result.Status is not null, result.FormatLine());
+        return await FinishAsync(trace, run.ModelRunId, result.Status is not null, result.FormatLine());
     }
 
     public async Task<RunOutcome> RunQueueAsync(int? cap)
@@ -41,8 +42,9 @@ public sealed class AgentRunner(UnderCoverApiClient api, AgentHarness harness, s
         }
 
         var run = await StartRunAsync(cap);
+        using var trace = new RunTrace(run.ModelRunId, cap is null ? "Work the queue" : $"Work the queue, at most {cap} claims");
         var queueAgent = new QueueAgent(api, harness, run);
-        var passes = new PassLoop(ex => log($"The queue agent failed: {ex.Message}"));
+        var passes = new PassLoop(ex => Log($"The queue agent failed: {ex.Message}"));
         var summary = await passes.RunAsync(
             countRemaining: async () => (await api.GetCurrentRunAsync()).ClaimsRemaining,
             runPass: queueAgent.RunPassAsync,
@@ -51,6 +53,7 @@ public sealed class AgentRunner(UnderCoverApiClient api, AgentHarness harness, s
         var current = await api.GetCurrentRunAsync();
         var completed = current.ClaimsRemaining == 0;
         return await FinishAsync(
+            trace,
             run.ModelRunId,
             completed,
             completed && !string.IsNullOrWhiteSpace(summary) ? summary : Summarize(current));
@@ -73,12 +76,19 @@ public sealed class AgentRunner(UnderCoverApiClient api, AgentHarness harness, s
     private async Task<RunContext> StartRunAsync(int? cap)
     {
         var started = await api.StartRunAsync(new(modelName, cap));
-        return new RunContext(api, new ClaimAgent(api, harness, started.ModelRunId), started.ModelRunId, log);
+        return new RunContext(api, new ClaimAgent(api, harness, started.ModelRunId), started.ModelRunId, Log);
     }
 
-    private async Task<RunOutcome> FinishAsync(int runId, bool completed, string summary)
+    private async Task<RunOutcome> FinishAsync(RunTrace trace, int runId, bool completed, string summary)
     {
+        trace.Finish(completed, summary);
         await api.FinishRunAsync(runId, new(completed ? RunStatus.Finished : RunStatus.Stopped, summary));
         return new RunOutcome(completed, summary);
+    }
+
+    private void Log(string line)
+    {
+        log(line);
+        RunTrace.Log(line);
     }
 }

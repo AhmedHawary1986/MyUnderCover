@@ -45,7 +45,7 @@ public sealed class ClaimAgent(UnderCoverApiClient api, AgentHarness harness, in
             new AgentTask
             {
                 Name = nameof(ClaimAgent),
-                SessionId = $"run-{modelRunId}",
+                SessionId = RunTrace.SessionId(modelRunId),
                 Instructions = $"{instructions}\n\n{FormatSections(claim.Sections)}",
                 Prompt = $"Work claim {claimId} now.",
                 Tools = ClaimTools.All,
