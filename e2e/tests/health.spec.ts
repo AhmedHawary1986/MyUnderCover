@@ -1,6 +1,30 @@
-import { expect, test } from "@playwright/test";
+import { type APIRequestContext, expect, test } from "@playwright/test";
 
 const API = "http://localhost:5000";
+
+async function startRun(
+  request: APIRequestContext,
+  claimIds: string[],
+  cap: number | null = null,
+): Promise<number> {
+  const run = await request.post(`${API}/api/model-runs`, {
+    data: { model: "openai/gpt-6-luna", cap },
+  });
+  const { modelRunId } = await run.json();
+  const todos = await request.post(
+    `${API}/api/model-runs/${modelRunId}/todos`,
+    {
+      data: {
+        items: claimIds.map((claimId) => ({
+          text: `Work claim ${claimId}`,
+          claimId,
+        })),
+      },
+    },
+  );
+  expect(todos.status()).toBe(201);
+  return modelRunId;
+}
 
 test.describe("UnderCover Claims Pilot", () => {
   test("queue shows 25 waiting claims with CLM-1001 first", async ({
@@ -17,10 +41,7 @@ test.describe("UnderCover Claims Pilot", () => {
     page,
     request,
   }) => {
-    const run = await request.post(`${API}/api/model-runs`, {
-      data: { model: "openai/gpt-6-luna" },
-    });
-    const { modelRunId } = await run.json();
+    const modelRunId = await startRun(request, ["CLM-1001"]);
     await request.post(`${API}/api/claims/CLM-1001/start`, {
       data: { threadId: "e2e-1", modelRunId },
     });
@@ -91,8 +112,9 @@ test.describe("UnderCover Claims Pilot", () => {
     page,
     request,
   }) => {
+    const modelRunId = await startRun(request, ["CLM-1003"]);
     await request.post(`${API}/api/claims/CLM-1003/start`, {
-      data: { threadId: "e2e-3" },
+      data: { threadId: "e2e-3", modelRunId },
     });
     await request.post(`${API}/api/claims/CLM-1003/decision`, {
       data: {
@@ -136,8 +158,11 @@ test.describe("UnderCover Claims Pilot", () => {
 
   test("instructions page is read only", async ({ page }) => {
     await page.goto("/instructions");
-    await expect(page.getByTestId("instructions-content")).toContainText(
-      "UnderCover Agent Instructions",
+    await expect(page.getByTestId("queue-instructions")).toContainText(
+      "Running the Queue",
+    );
+    await expect(page.getByTestId("claim-instructions")).toContainText(
+      "Working a Claim",
     );
     await expect(page.locator("textarea, input")).toHaveCount(0);
   });

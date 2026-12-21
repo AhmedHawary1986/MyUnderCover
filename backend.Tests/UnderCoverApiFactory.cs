@@ -3,6 +3,7 @@ using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using UnderCover.Backend.Data;
+using UnderCover.Backend.Models;
 using Xunit;
 
 namespace UnderCover.Backend.Tests;
@@ -28,6 +29,12 @@ public sealed class UnderCoverApiFactory : WebApplicationFactory<Program>, IAsyn
             services.AddDbContext<UnderCoverDbContext>(options =>
                 options.UseSqlServer(ConnectionString));
         });
+    }
+
+    public async Task<ModelRun> ReadRunAsync(int runId)
+    {
+        using var scope = Services.CreateScope();
+        return await scope.ServiceProvider.GetRequiredService<UnderCoverDbContext>().ModelRuns.SingleAsync(r => r.Id == runId);
     }
 
     public Task InitializeAsync()

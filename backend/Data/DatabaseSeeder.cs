@@ -1,5 +1,4 @@
 using System.Text.Json;
-using System.Text.Json.Serialization;
 using Microsoft.EntityFrameworkCore;
 using UnderCover.Backend.Models;
 
@@ -52,8 +51,8 @@ public static class DatabaseSeeder
 
         var company = Deserialize<CompanySeed>(Path.Combine(dataDir, "company.json"));
         var plansFile = Deserialize<PlansSeedFile>(Path.Combine(dataDir, "plans.json"));
-        var handlers = Deserialize<List<HandlerSeed>>(Path.Combine(dataDir, "handlers.json"));
-        var customers = Deserialize<List<CustomerSeed>>(Path.Combine(dataDir, "customers.json"));
+        var handlers = Deserialize<List<Handler>>(Path.Combine(dataDir, "handlers.json"));
+        var customers = Deserialize<List<Customer>>(Path.Combine(dataDir, "customers.json"));
         var policies = Deserialize<List<PolicySeed>>(Path.Combine(dataDir, "policies.json"));
         var claims = Deserialize<List<ClaimSeed>>(Path.Combine(dataDir, "claims.json"));
 
@@ -92,41 +91,8 @@ public static class DatabaseSeeder
             ElectronicsPerItemLimit = a.ElectronicsPerItemLimit,
         }));
 
-        db.Handlers.AddRange(handlers.Select(h => new Handler
-        {
-            HandlerId = h.HandlerId,
-            Name = h.Name,
-            Role = h.Role,
-            Email = h.Email,
-            CanApproveOverLimit = h.CanApproveOverLimit,
-        }));
-
-        db.Customers.AddRange(customers.Select(c => new Customer
-        {
-            CustomerId = c.CustomerId,
-            Name = c.Name,
-            Email = c.Email,
-            Phone = c.Phone,
-            DateOfBirth = c.DateOfBirth,
-            Address = new CustomerAddress
-            {
-                Street = c.Address.Street,
-                City = c.Address.City,
-                State = c.Address.State,
-                Zip = c.Address.Zip,
-            },
-            CustomerSince = c.CustomerSince,
-            PreviousClaims = c.PreviousClaims.Select(pc => new PreviousClaim
-            {
-                ClaimId = pc.ClaimId,
-                FiledOn = pc.FiledOn,
-                IncidentDate = pc.IncidentDate,
-                ClaimType = pc.ClaimType,
-                Summary = pc.Summary,
-                Outcome = pc.Outcome,
-                AmountPaid = pc.AmountPaid,
-            }).ToList(),
-        }));
+        db.Handlers.AddRange(handlers);
+        db.Customers.AddRange(customers);
 
         db.Policies.AddRange(policies.Select(p => new Policy
         {
@@ -136,13 +102,7 @@ public static class DatabaseSeeder
             AddOns = p.AddOns,
             PurchasedOn = p.PurchasedOn,
             SoldThrough = p.SoldThrough,
-            Trip = new PolicyTrip
-            {
-                Destination = p.Trip.Destination,
-                DepartsOn = p.Trip.DepartsOn,
-                ReturnsOn = p.Trip.ReturnsOn,
-                TripCost = p.Trip.TripCost,
-            },
+            Trip = p.Trip,
             Travelers = p.Travelers,
             Status = p.Status,
         }));
@@ -161,25 +121,38 @@ public static class DatabaseSeeder
                 IncidentLocation = c.IncidentLocation,
                 Summary = c.Summary,
                 Story = c.Story,
-                Items = c.Items.Select(item => new ClaimItem
-                {
-                    Description = item.Description,
-                    Category = item.Category,
-                    Amount = item.Amount,
-                }).ToList(),
+                Items = c.Items,
                 AmountClaimed = c.AmountClaimed,
-                Documents = c.Documents.Select(doc => new ClaimDocument
-                {
-                    Name = doc.Name,
-                    Type = doc.Type,
-                    Content = doc.Content,
-                }).ToList(),
-                Status = "waiting",
+                Documents = c.Documents,
+                Status = ClaimStatus.Waiting,
                 QueuePosition = i + 1,
             });
         }
 
         await db.SaveChangesAsync();
+    }
+
+    public static async Task ReseedAsync(UnderCoverDbContext db)
+    {
+        await using var transaction = await db.Database.BeginTransactionAsync();
+        await db.ModelRuns
+            .Where(r => r.Status == RunStatus.Running)
+            .ExecuteUpdateAsync(runs => runs
+                .SetProperty(r => r.Status, RunStatus.Stopped)
+                .SetProperty(r => r.FinishedAt, DateTimeOffset.UtcNow));
+        await db.TodoItems.ExecuteDeleteAsync();
+        await db.ClaimSteps.ExecuteDeleteAsync();
+        await db.ClaimPayments.ExecuteDeleteAsync();
+        await db.ClaimDecisions.ExecuteDeleteAsync();
+        await db.Claims.ExecuteUpdateAsync(claims => claims
+            .SetProperty(c => c.Status, ClaimStatus.Waiting)
+            .SetProperty(c => c.CurrentThreadId, (string?)null)
+            .SetProperty(c => c.FailedAttempts, 0)
+            .SetProperty(c => c.ModelCost, (decimal?)null)
+            .SetProperty(c => c.ModelDurationMs, (long?)null)
+            .SetProperty(c => c.ModelsUsed, new List<ModelUse>())
+            .SetProperty(c => c.ModelRunId, (int?)null));
+        await transaction.CommitAsync();
     }
 
     private static T Deserialize<T>(string path)
@@ -222,34 +195,6 @@ public static class DatabaseSeeder
         string Effect,
         decimal? ElectronicsPerItemLimit);
 
-    private sealed record HandlerSeed(
-        string HandlerId,
-        string Name,
-        string Role,
-        string Email,
-        bool CanApproveOverLimit);
-
-    private sealed record CustomerSeed(
-        string CustomerId,
-        string Name,
-        string Email,
-        string Phone,
-        string DateOfBirth,
-        AddressSeed Address,
-        string CustomerSince,
-        List<PreviousClaimSeed> PreviousClaims);
-
-    private sealed record AddressSeed(string Street, string City, string State, string Zip);
-
-    private sealed record PreviousClaimSeed(
-        string ClaimId,
-        string FiledOn,
-        string IncidentDate,
-        string ClaimType,
-        string Summary,
-        string Outcome,
-        decimal AmountPaid);
-
     private sealed record PolicySeed(
         string PolicyId,
         string CustomerId,
@@ -257,11 +202,9 @@ public static class DatabaseSeeder
         List<string> AddOns,
         string PurchasedOn,
         string SoldThrough,
-        TripSeed Trip,
+        PolicyTrip Trip,
         List<string> Travelers,
         string Status);
-
-    private sealed record TripSeed(string Destination, string DepartsOn, string ReturnsOn, decimal TripCost);
 
     private sealed record ClaimSeed(
         string ClaimId,
@@ -273,11 +216,7 @@ public static class DatabaseSeeder
         string IncidentLocation,
         string Summary,
         string Story,
-        List<ClaimItemSeed> Items,
+        List<ClaimItem> Items,
         decimal AmountClaimed,
-        List<ClaimDocumentSeed> Documents);
-
-    private sealed record ClaimItemSeed(string Description, string Category, decimal Amount);
-
-    private sealed record ClaimDocumentSeed(string Name, string Type, string Content);
+        List<ClaimDocument> Documents);
 }

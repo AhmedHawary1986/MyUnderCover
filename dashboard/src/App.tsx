@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { NavLink, Route, Routes, useLocation } from "react-router-dom";
-import { type ClaimEvaluation, listEvaluations } from "./api";
+import { listEvaluations } from "./api/client";
+import type { ClaimEvaluation } from "./api/types";
 import { ClaimPage } from "./pages/ClaimPage";
 import { InstructionsPage } from "./pages/InstructionsPage";
 import { QueuePage } from "./pages/QueuePage";
@@ -10,6 +11,7 @@ export function App() {
   const [darkMode, setDarkMode] = useState(false);
   const [evaluations, setEvaluations] = useState<ClaimEvaluation[]>([]);
 
+  // A failed refresh keeps the last score, and the next one tries again.
   const refreshEvaluations = useCallback(() => {
     listEvaluations()
       .then(setEvaluations)
@@ -42,21 +44,10 @@ export function App() {
           </span>
         </div>
         <nav className="nav">
-          <NavLink
-            to="/"
-            end
-            className={({ isActive }) =>
-              isActive ? "nav-link active" : "nav-link"
-            }
-          >
+          <NavLink to="/" end className="nav-link">
             Queue
           </NavLink>
-          <NavLink
-            to="/instructions"
-            className={({ isActive }) =>
-              isActive ? "nav-link active" : "nav-link"
-            }
-          >
+          <NavLink to="/instructions" className="nav-link">
             Instructions
           </NavLink>
           <button
@@ -71,7 +62,15 @@ export function App() {
 
       <main>
         <Routes>
-          <Route path="/" element={<QueuePage evaluations={evaluations} />} />
+          <Route
+            path="/"
+            element={
+              <QueuePage
+                evaluations={evaluations}
+                onRefresh={refreshEvaluations}
+              />
+            }
+          />
           <Route
             path="/claims/:claimId"
             element={

@@ -24,6 +24,22 @@ export default tseslint.config(
         { allowConstantExport: true },
       ],
       "@typescript-eslint/no-explicit-any": "error",
+      "max-lines": ["error", 250],
+      "no-restricted-globals": [
+        "error",
+        { name: "fetch", message: "Call the backend through src/api/client." },
+      ],
+      "no-restricted-syntax": [
+        "error",
+        {
+          selector: "JSXAttribute[name.name='style']",
+          message: "Use a class from styles.css.",
+        },
+      ],
     },
+  },
+  {
+    files: ["src/api/client.ts"],
+    rules: { "no-restricted-globals": "off" },
   },
 );

@@ -2,8 +2,10 @@ namespace UnderCover.Backend.Models;
 
 public sealed record ClaimQueueItemDto(
     string ClaimId,
+    string CustomerId,
     string CustomerName,
     string ClaimType,
+    string SubmittedOn,
     decimal AmountClaimed,
     string Status,
     string? Decision,
@@ -64,6 +66,23 @@ public sealed record ClaimDetailDto(
     long? ModelDurationMs,
     List<ModelUse> ModelsUsed);
 
+public sealed record ClaimFileDto(
+    string ClaimId,
+    string PolicyId,
+    string CustomerId,
+    string CustomerName,
+    string ClaimType,
+    string SubmittedOn,
+    string IncidentDate,
+    string IncidentLocation,
+    string Summary,
+    string Story,
+    List<ClaimItem> Items,
+    decimal AmountClaimed,
+    List<ClaimDocument> Documents);
+
+public sealed record DocumentSectionDto(string SectionId, string Document, string Title);
+
 public sealed record PlanDto(
     string PlanId,
     string Name,
@@ -100,7 +119,16 @@ public sealed record ClaimHistoryDto(
     string CustomerId,
     string Name,
     string CustomerSince,
-    List<PreviousClaim> PreviousClaims);
+    List<PreviousClaim> PreviousClaims,
+    List<PlatformClaimDto> ClaimsOnPlatform);
+
+public sealed record PlatformClaimDto(
+    string ClaimId,
+    string FiledOn,
+    string IncidentDate,
+    string ClaimType,
+    string Summary,
+    string Outcome);
 
 public sealed record HandlerDto(
     string HandlerId,
@@ -108,11 +136,40 @@ public sealed record HandlerDto(
     string Role,
     bool CanApproveOverLimit);
 
-public sealed record StartModelRunRequest(string Model);
+public sealed record StartModelRunRequest(string Model, int? Cap);
+
+public sealed record CurrentRunDto(
+    int ModelRunId,
+    string Model,
+    int? Cap,
+    string Status,
+    DateTimeOffset StartedAt,
+    DateTimeOffset? FinishedAt,
+    string? Summary,
+    int ClaimsRemaining,
+    List<TodoItemDto> TodoItems);
+
+public sealed record TodoItemDto(int TodoId, int Position, string Text, string? ClaimId, string Status);
+
+public sealed record NewTodoItem(string Text, string? ClaimId);
+
+public sealed record AddTodoItemsRequest(List<NewTodoItem> Items);
+
+public sealed record UpdateTodoItemRequest(string Status);
+
+public sealed record RecordRunModelCallRequest(decimal Cost, long DurationMs);
+
+public sealed record FinishModelRunRequest(string Status, string Summary);
+
+public sealed record FailClaimRequest(string ThreadId, string Reason);
+
+public sealed record StartedClaimDto(string ClaimId, string Status, string ThreadId);
+
+public sealed record FailedClaimDto(string ClaimId, string Status, int FailedAttempts);
 
 public sealed record ModelRunDto(int ModelRunId);
 
-public sealed record StartClaimRequest(string ThreadId, int? ModelRunId = null);
+public sealed record StartClaimRequest(string ThreadId, int ModelRunId);
 
 public sealed record RecordStepRequest(string ThreadId, string Kind, string Text);
 
@@ -130,4 +187,8 @@ public sealed record PayClaimRequest(decimal Amount);
 
 public sealed record SignOffClaimRequest(string HandlerId);
 
+public sealed record ReseedDto(int WaitingClaims);
+
 public sealed record ErrorResponse(string Reason);
+
+public sealed record HealthResponse(string Status);

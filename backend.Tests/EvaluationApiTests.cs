@@ -15,9 +15,10 @@ public class EvaluationApiTests(UnderCoverApiFactory factory) : IClassFixture<Un
         Assert.All(before, e => Assert.Null(e.Correct));
         Assert.Equal(new ClaimEvaluationDto("CLM-1001", null, "approve", 420m), before[0]);
 
-        await DecideAsync(client, "CLM-1001", "approve", 420m);
-        await DecideAsync(client, "CLM-1002", "approve", 500m);
-        await DecideAsync(client, "CLM-1010", "refer", 0m);
+        var runId = await client.StartRunAsync("CLM-1001", "CLM-1002", "CLM-1010");
+        await DecideAsync(client, runId, "CLM-1001", "approve", 420m);
+        await DecideAsync(client, runId, "CLM-1002", "approve", 500m);
+        await DecideAsync(client, runId, "CLM-1010", "refer", 0m);
 
         var evaluations = await client.GetFromJsonAsync<List<ClaimEvaluationDto>>("/api/evaluations");
 
@@ -32,9 +33,9 @@ public class EvaluationApiTests(UnderCoverApiFactory factory) : IClassFixture<Un
         Assert.DoesNotContain("expected", claimJson, StringComparison.OrdinalIgnoreCase);
     }
 
-    private static async Task DecideAsync(HttpClient client, string claimId, string decision, decimal payout)
+    private static async Task DecideAsync(HttpClient client, int runId, string claimId, string decision, decimal payout)
     {
-        await client.PostAsJsonAsync($"/api/claims/{claimId}/start", new StartClaimRequest("t"));
+        await client.PostAsJsonAsync($"/api/claims/{claimId}/start", new StartClaimRequest("t", runId));
         var response = await client.PostAsJsonAsync(
             $"/api/claims/{claimId}/decision",
             new RecordDecisionRequest(decision, payout, "calc", "Reason.", "Baggage", "t"));

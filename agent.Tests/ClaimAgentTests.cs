@@ -1,365 +1,209 @@
-using System.ClientModel;
-using System.ClientModel.Primitives;
-using System.Net;
-using System.Text;
-using System.Text.Json;
+using System.Net.Http.Json;
 using Microsoft.Extensions.AI;
-using OpenAI;
+using UnderCover.Agent.Api;
+using UnderCover.Agent.Harness;
+using UnderCover.Backend.Models;
+using UnderCover.Backend.Tests;
 using Xunit;
+using static UnderCover.Agent.Tests.StubModel;
 
 namespace UnderCover.Agent.Tests;
 
-public class ClaimAgentTests
+public class ClaimAgentTests(UnderCoverApiFactory factory) : IClassFixture<UnderCoverApiFactory>, IAsyncLifetime
 {
-    [Fact]
-    public async Task RunAsync_StartsClaimSendsPromptRecordsStepsDecisionAndPays()
+    private readonly HttpClient _backend = factory.CreateClient();
+    private int _runId;
+
+    public async Task InitializeAsync()
     {
-        var requests = new List<(string Method, string Path, string Body)>();
-        var handler = new ScriptedHttpHandler(async (method, path, body) =>
+        (await _backend.PostAsync("/api/reseed", null)).EnsureSuccessStatusCode();
+        var api = new UnderCoverApiClient(_backend);
+        _runId = (await api.StartRunAsync(new("test/model", null))).ModelRunId;
+        await api.AddTodoItemsAsync(_runId, new([new("Work claim CLM-1001", "CLM-1001")]));
+    }
+
+    public Task DisposeAsync() => Task.CompletedTask;
+
+    [Fact]
+    public async Task WorksAClaimAndRecordsEveryStep()
+    {
+        var model = new StubModel(request => request.Replies switch
         {
-            requests.Add((method, path, body));
-            return (method, path) switch
-            {
-                ("POST", "/api/model-runs") => (HttpStatusCode.Created, """{"modelRunId":7}"""),
-                ("POST", "/api/claims/CLM-1001/start") => (HttpStatusCode.OK, """{"claimId":"CLM-1001","status":"in_progress"}"""),
-                ("GET", "/api/agent/instructions") => (HttpStatusCode.OK, "Follow the policy wording."),
-                ("GET", "/api/policy-wording") => (HttpStatusCode.OK, "Section 4.2 Trip Delay."),
-                ("GET", "/api/claims/CLM-1001") => (HttpStatusCode.OK, """{"claimId":"CLM-1001","status":"decided","decision":{"decision":"approve","payout":420.00}}"""),
-                ("GET", "/api/policies/POL-2001") => (HttpStatusCode.OK, """{"policyId":"POL-2001"}"""),
-                ("GET", "/api/customers/CUS-3001/claim-history") => (HttpStatusCode.OK, """{"customerId":"CUS-3001","previousClaims":[]}"""),
-                ("POST", "/api/claims/CLM-1001/steps") => (HttpStatusCode.Created, """{"id":1}"""),
-                ("POST", "/api/claims/CLM-1001/decision") => (HttpStatusCode.Created, """{"decision":"approve","payout":420.00}"""),
-                ("POST", "/api/claims/CLM-1001/payments") => (HttpStatusCode.Created, """{"amount":420.00}"""),
-                _ => (HttpStatusCode.NotFound, "{}"),
-            };
+            0 => Call(
+                ("get_claim", new { id = "CLM-1001" }),
+                ("get_policy", new { policyId = "POL-2001" }),
+                ("get_claim_history", new { customerId = "CUS-3001" }),
+                ("read_section", new { sectionId = "manual-7-wild-animals" })),
+            1 => Call(Decide("approve", 420m), ("pay_claim", new { amount = 420m })),
+            _ => Say("Done."),
         });
 
-        var chatClient = new ScriptedChatClient(
-        [
-            new ChatResponse(new ChatMessage(ChatRole.Assistant,
-            [
-                new FunctionCallContent("c1", "get_claim", new Dictionary<string, object?> { ["id"] = "CLM-1001" }),
-                new FunctionCallContent("c2", "get_policy", new Dictionary<string, object?> { ["policyId"] = "POL-2001" }),
-                new FunctionCallContent("c3", "get_claim_history", new Dictionary<string, object?> { ["customerId"] = "CUS-3001" }),
-            ])),
-            new ChatResponse(new ChatMessage(ChatRole.Assistant,
-            [
-                new FunctionCallContent("c4", "record_decision", new Dictionary<string, object?>
-                {
-                    ["decision"] = "approve",
-                    ["payout"] = 420.00m,
-                    ["calculation"] = "245 + 95 + 80 = 420",
-                    ["reason"] = "Covered trip delay.",
-                    ["policySection"] = "Section 4.2",
-                }),
-                new FunctionCallContent("c5", "pay_claim", new Dictionary<string, object?> { ["amount"] = 420.00m }),
-            ])),
-            new ChatResponse(new ChatMessage(ChatRole.Assistant, "Done.")),
-        ]);
-
-        using var httpClient = new HttpClient(handler) { BaseAddress = new Uri("http://localhost:5000") };
-        var agent = new ClaimAgent(httpClient, chatClient, "test/model");
-
-        var result = await agent.RunAsync("CLM-1001", "thread-1");
+        var result = await RunAsync(model, "t-1");
 
         Assert.Equal("CLM-1001 | approve | $420.00 | decided", result.FormatLine());
-        Assert.Contains(requests, r => r.Method == "POST" && r.Path == "/api/model-runs" && r.Body.Contains("\"model\":\"test/model\""));
-        Assert.Contains(requests, r => r.Method == "POST" && r.Path == "/api/claims/CLM-1001/start" && r.Body.Contains("\"modelRunId\":7"));
-        Assert.Contains(requests, r => r.Method == "POST" && r.Path == "/api/claims/CLM-1001/decision" && r.Body.Contains("\"decision\":\"approve\""));
-        Assert.Contains(requests, r => r.Method == "POST" && r.Path == "/api/claims/CLM-1001/payments");
-        Assert.Equal(10, requests.Count(r => r.Path == "/api/claims/CLM-1001/steps"));
-        Assert.Contains("Follow the policy wording.", chatClient.CapturedSystemPrompt);
-        Assert.Contains("Section 4.2 Trip Delay.", chatClient.CapturedSystemPrompt);
-        Assert.Equal(ReasoningEffort.Low, chatClient.CapturedOptions?.Reasoning?.Effort);
+        var claim = await ClaimAsync();
+        Assert.Equal(420m, claim.Payment!.Amount);
+        Assert.Equal(
+            ["tool_call", "tool_result", "tool_call", "tool_result", "tool_call", "tool_result", "tool_call", "section_read", "tool_call", "tool_result", "tool_call", "tool_result"],
+            claim.Steps.Select(s => s.Kind));
+        Assert.Equal("Claims manual: Wild animals", claim.Steps.Single(s => s.Kind == "section_read").Text);
+        Assert.StartsWith("get_claim: {\"claimId\":\"CLM-1001\",", claim.Steps[1].Text);
+        Assert.All(claim.Steps, s => Assert.Equal("t-1", s.ThreadId));
+        Assert.Equal(ReasoningEffort.Low, model.Requests[0].Options.Reasoning?.Effort);
     }
 
     [Fact]
-    public async Task RunAsync_Passes409PaymentRefusalBackToModelWithoutThrowing()
+    public async Task PromptListsTheSectionsWithoutTheirText()
     {
-        var handler = new ScriptedHttpHandler(async (method, path, _) =>
-            (method, path) switch
-            {
-                ("POST", "/api/model-runs") => (HttpStatusCode.Created, """{"modelRunId":7}"""),
-                ("POST", "/api/claims/CLM-1003/start") => (HttpStatusCode.OK, "{}"),
-                ("GET", "/api/agent/instructions") => (HttpStatusCode.OK, "Instructions"),
-                ("GET", "/api/policy-wording") => (HttpStatusCode.OK, "Wording"),
-                ("POST", "/api/claims/CLM-1003/steps") => (HttpStatusCode.Created, "{}"),
-                ("POST", "/api/claims/CLM-1003/payments") => (HttpStatusCode.Conflict, """{"reason":"Payment of $1,450.00 needs a handler's sign-off."}"""),
-                ("GET", "/api/claims/CLM-1003") => (HttpStatusCode.OK, """{"claimId":"CLM-1003","status":"awaiting_sign_off","decision":{"decision":"approve","payout":1450.00}}"""),
-                _ => (HttpStatusCode.NotFound, "{}"),
-            });
+        var model = new StubModel(_ => Say("Done."));
 
-        var chatClient = new ScriptedChatClient(
-        [
-            new ChatResponse(new ChatMessage(ChatRole.Assistant,
-            [
-                new FunctionCallContent("c1", "pay_claim", new Dictionary<string, object?> { ["amount"] = 1450.00m }),
-            ])),
-            new ChatResponse(new ChatMessage(ChatRole.Assistant, "Acknowledged sign-off needed.")),
-        ]);
+        await RunAsync(model, "t-1");
 
-        using var httpClient = new HttpClient(handler) { BaseAddress = new Uri("http://localhost:5000") };
-        var agent = new ClaimAgent(httpClient, chatClient, "test/model");
-
-        var result = await agent.RunAsync("CLM-1003", "thread-3");
-
-        Assert.Equal("awaiting_sign_off", result.Status);
-        Assert.Contains("needs a handler's sign-off", chatClient.LastToolResultText);
-    }
-
-    [Fact]
-    public async Task RunQueueAsync_WorksOnlyWaitingClaimsInOrderInOneModelRunWithUniqueThreadIds()
-    {
-        var started = new List<(string ClaimId, string ThreadId, int ModelRunId)>();
-        var runsStarted = 0;
-        var handler = new ScriptedHttpHandler(async (method, path, body) =>
+        var prompt = model.Requests[0].SystemPrompt;
+        Assert.StartsWith("# Working a Claim", prompt);
+        Assert.Contains("- `manual-9`: 9. Repeat claims", prompt);
+        Assert.Contains("- `manual-7-wild-animals`: Wild animals", prompt);
+        Assert.Contains("- `wording-3`: 3. Trip Delay", prompt);
+        foreach (var id in new[] { "manual-9", "manual-7-wild-animals", "wording-3" })
         {
-            if (method == "GET" && path == "/api/claims")
-            {
-                return (HttpStatusCode.OK, """
-                [
-                  {"claimId":"CLM-1001","customerName":"A","claimType":"trip_delay","amountClaimed":100,"status":"decided"},
-                  {"claimId":"CLM-1002","customerName":"B","claimType":"baggage","amountClaimed":200,"status":"waiting"},
-                  {"claimId":"CLM-1003","customerName":"C","claimType":"baggage","amountClaimed":300,"status":"waiting"}
-                ]
-                """);
-            }
-
-            if (path == "/api/model-runs")
-            {
-                return (HttpStatusCode.Created, $$"""{"modelRunId":{{++runsStarted}}}""");
-            }
-
-            if (method == "POST" && path.EndsWith("/start"))
-            {
-                var claimId = path.Split('/')[3];
-                using var doc = JsonDocument.Parse(body);
-                started.Add((
-                    claimId,
-                    doc.RootElement.GetProperty("threadId").GetString()!,
-                    doc.RootElement.GetProperty("modelRunId").GetInt32()));
-                return (HttpStatusCode.OK, "{}");
-            }
-
-            if (method == "GET" && path.StartsWith("/api/claims/"))
-            {
-                return (HttpStatusCode.OK, """{"status":"decided","decision":{"decision":"decline","payout":0}}""");
-            }
-
-            return (HttpStatusCode.OK, "text");
-        });
-
-        var chatClient = new ScriptedChatClient(
-        [
-            new ChatResponse(new ChatMessage(ChatRole.Assistant, "Done 1")),
-            new ChatResponse(new ChatMessage(ChatRole.Assistant, "Done 2")),
-        ]);
-
-        var threadCounter = 0;
-        using var httpClient = new HttpClient(handler) { BaseAddress = new Uri("http://localhost:5000") };
-        var agent = new ClaimAgent(httpClient, chatClient, "test/model");
-
-        var results = await agent.RunQueueAsync(() => $"thread-{++threadCounter}");
-
-        Assert.Equal(2, results.Count);
-        Assert.Equal(["CLM-1002", "CLM-1003"], started.Select(s => s.ClaimId).ToList());
-        Assert.Equal(["thread-1", "thread-2"], started.Select(s => s.ThreadId).ToList());
-        Assert.Equal([1, 1], started.Select(s => s.ModelRunId).ToList());
-        Assert.Equal(1, runsStarted);
-    }
-
-    [Fact]
-    public async Task RunQueueAsync_LogsNoModelRunWhenNothingIsWaiting()
-    {
-        var paths = new List<string>();
-        var handler = new ScriptedHttpHandler(async (_, path, _) =>
-        {
-            paths.Add(path);
-            return (HttpStatusCode.OK, "[]");
-        });
-        using var httpClient = new HttpClient(handler) { BaseAddress = new Uri("http://localhost:5000") };
-
-        Assert.Empty(await new ClaimAgent(httpClient, new ScriptedChatClient([]), "test/model").RunQueueAsync());
-
-        Assert.Equal(["/api/claims"], paths);
-    }
-
-    [Fact]
-    public async Task RunAsync_UsesStrictToolsAndRecordsEachModelCall()
-    {
-        var calls = new List<(string?, string?, decimal)>();
-        var durations = new List<long>();
-        var backend = new ScriptedHttpHandler(async (method, path, body) =>
-        {
-            if (path == "/api/claims/CLM-1001/model-calls")
-            {
-                using var doc = JsonDocument.Parse(body);
-                var call = doc.RootElement;
-                calls.Add((
-                    call.GetProperty("model").GetString(),
-                    call.GetProperty("provider").GetString(),
-                    call.GetProperty("cost").GetDecimal()));
-                durations.Add(call.GetProperty("durationMs").GetInt64());
-            }
-
-            return (HttpStatusCode.OK, "{}");
-        });
-
-        var replies = new Queue<string>(
-        [
-            """{"id":"1","object":"chat.completion","created":1,"model":"openai/gpt-6-luna","provider":"OpenAI","choices":[{"index":0,"finish_reason":"tool_calls","message":{"role":"assistant","content":null,"tool_calls":[{"id":"c1","type":"function","function":{"name":"get_claim","arguments":"{\"id\":\"CLM-1001\"}"}}]}}],"usage":{"prompt_tokens":10,"completion_tokens":5,"total_tokens":15,"cost":0.0012}}""",
-            """{"id":"2","object":"chat.completion","created":1,"model":"openai/gpt-6-luna","provider":"OpenAI","choices":[{"index":0,"finish_reason":"stop","message":{"role":"assistant","content":"Done."}}],"usage":{"prompt_tokens":10,"completion_tokens":5,"total_tokens":15,"cost":3.4e-05}}""",
-        ]);
-        var modelRequest = string.Empty;
-        var openRouter = new ScriptedHttpHandler(async (_, _, body) =>
-        {
-            modelRequest = body;
-            await Task.Delay(50);
-            return (HttpStatusCode.OK, replies.Dequeue());
-        });
-
-        using var modelHttp = new HttpClient(openRouter);
-        var openAi = new OpenAIClient(new ApiKeyCredential("test"), new OpenAIClientOptions
-        {
-            Endpoint = new Uri("http://localhost/api/v1"),
-            Transport = new HttpClientPipelineTransport(modelHttp),
-        });
-        using var httpClient = new HttpClient(backend) { BaseAddress = new Uri("http://localhost:5000") };
-        using var chatClient = openAi.GetChatClient("m").AsIChatClient();
-
-        await new ClaimAgent(httpClient, chatClient, "test/model").RunAsync("CLM-1001", "thread-1");
-
-        Assert.Equal([("openai/gpt-6-luna", "OpenAI", 0.0012m), ("openai/gpt-6-luna", "OpenAI", 0.000034m)], calls);
-        Assert.All(durations, d => Assert.InRange(d, 40, 30_000));
-
-        using var sent = JsonDocument.Parse(modelRequest);
-        Assert.True(sent.RootElement.GetProperty("provider").GetProperty("require_parameters").GetBoolean());
-        var tools = sent.RootElement.GetProperty("tools").EnumerateArray().Select(t => t.GetProperty("function")).ToList();
-        Assert.Equal(5, tools.Count);
-        Assert.All(tools, t =>
-        {
-            Assert.True(t.GetProperty("strict").GetBoolean());
-            var parameters = t.GetProperty("parameters");
-            Assert.False(parameters.GetProperty("additionalProperties").GetBoolean());
-            Assert.Equal(
-                parameters.GetProperty("properties").EnumerateObject().Select(p => p.Name),
-                parameters.GetProperty("required").EnumerateArray().Select(p => p.GetString()));
-        });
-        var decision = tools.Single(t => t.GetProperty("name").GetString() == "record_decision")
-            .GetProperty("parameters").GetProperty("properties").GetProperty("decision");
-        Assert.Equal(["approve", "decline", "refer"], decision.GetProperty("enum").EnumerateArray().Select(v => v.GetString()));
-    }
-
-    [Fact]
-    public async Task Tools_CannotReachOtherEndpointsThroughAnId()
-    {
-        var paths = new List<string>();
-        var handler = new ScriptedHttpHandler(async (_, path, _) =>
-        {
-            paths.Add(path);
-            return (HttpStatusCode.OK, "{}");
-        });
-        var chatClient = new ScriptedChatClient(
-        [
-            new ChatResponse(new ChatMessage(ChatRole.Assistant,
-            [
-                new FunctionCallContent("c1", "get_claim", new Dictionary<string, object?> { ["id"] = "../evaluations" }),
-            ])),
-            new ChatResponse(new ChatMessage(ChatRole.Assistant, "Done.")),
-        ]);
-        using var httpClient = new HttpClient(handler) { BaseAddress = new Uri("http://localhost:5000") };
-
-        await new ClaimAgent(httpClient, chatClient, "test/model").RunAsync("CLM-1001", "thread-1");
-
-        Assert.DoesNotContain("/api/evaluations", paths);
-    }
-
-    [Fact]
-    public void AgentConfig_UsesModelNameOverrideOrDefault()
-    {
-        Assert.Equal("openai/gpt-6-luna", AgentConfig.GetModelName(_ => null));
-        Assert.Equal("openrouter/free", AgentConfig.GetModelName(k => k == "MODEL_NAME" ? "openrouter/free" : null));
-    }
-
-    [Fact]
-    public void EnvLoader_LoadsKeyValuePairsFromFile()
-    {
-        var tempDir = Directory.CreateTempSubdirectory("undercover-env-");
-        var subDir = tempDir.CreateSubdirectory("nested");
-        var envFile = Path.Combine(tempDir.FullName, ".env");
-        var key = $"UNDERCOVER_AGENT_TEST_{Guid.NewGuid():N}";
-        try
-        {
-            File.WriteAllText(envFile, $"# comment\n\ninvalidline\n{key}=\"world\"\n");
-            EnvLoader.Load(subDir.FullName);
-            Assert.Equal("world", Environment.GetEnvironmentVariable(key));
-        }
-        finally
-        {
-            Environment.SetEnvironmentVariable(key, null);
-            tempDir.Delete(true);
+            var section = await _backend.GetStringAsync($"/api/documents/sections/{id}");
+            var lastParagraph = section.Split("\n\n")[^1];
+            Assert.DoesNotContain(lastParagraph, prompt);
         }
     }
 
-    private sealed class ScriptedHttpHandler(Func<string, string, string, Task<(HttpStatusCode, string)>> responder)
-        : HttpMessageHandler
+    [Fact]
+    public async Task AModelErrorFailsTheAttemptWithItsReason()
     {
-        protected override async Task<HttpResponseMessage> SendAsync(
-            HttpRequestMessage request,
-            CancellationToken cancellationToken)
-        {
-            var body = request.Content is null
-                ? string.Empty
-                : await request.Content.ReadAsStringAsync(cancellationToken);
-            var (status, responseBody) = await responder(
-                request.Method.Method,
-                request.RequestUri!.AbsolutePath,
-                body);
-            return new HttpResponseMessage(status)
-            {
-                Content = new StringContent(responseBody, Encoding.UTF8, "application/json"),
-            };
-        }
+        var result = await RunAsync(new StubModel(_ => throw new InvalidOperationException("Provider returned 502.\nTry later.")), "t-1");
+
+        Assert.Equal("CLM-1001 | failed: Provider returned 502. Try later. | back in the queue", result.FormatLine());
+        await AssertFailedAsync("Provider returned 502. Try later.");
     }
 
-    private sealed class ScriptedChatClient(IReadOnlyList<ChatResponse> responses) : IChatClient
+    [Fact]
+    public async Task ATimeoutFailsTheAttempt()
     {
-        private int _index;
-
-        public string CapturedSystemPrompt { get; private set; } = string.Empty;
-        public ChatOptions? CapturedOptions { get; private set; }
-        public string LastToolResultText { get; private set; } = string.Empty;
-
-        public Task<ChatResponse> GetResponseAsync(
-            IEnumerable<ChatMessage> messages,
-            ChatOptions? options = null,
-            CancellationToken cancellationToken = default)
+        var model = new StubModel(async (_, ct) =>
         {
-            var list = messages.ToList();
-            CapturedOptions ??= options;
-            if (string.IsNullOrEmpty(CapturedSystemPrompt))
-            {
-                CapturedSystemPrompt = list.FirstOrDefault(m => m.Role == ChatRole.System)?.Text ?? string.Empty;
-            }
+            await Task.Delay(Timeout.Infinite, ct);
+            return Say("Never.");
+        });
 
-            foreach (var toolResult in list.SelectMany(m => m.Contents).OfType<FunctionResultContent>())
-            {
-                LastToolResultText = toolResult.Result?.ToString() ?? string.Empty;
-            }
+        var result = await RunAsync(model, "t-1", TimeSpan.FromSeconds(1.2));
 
-            return Task.FromResult(responses[_index++]);
-        }
+        Assert.Equal(Api.ClaimStatus.Waiting, result.Status);
+        await AssertFailedAsync("The attempt took longer than 0.02 minutes.");
+    }
 
-        public IAsyncEnumerable<ChatResponseUpdate> GetStreamingResponseAsync(
-            IEnumerable<ChatMessage> messages,
-            ChatOptions? options = null,
-            CancellationToken cancellationToken = default) =>
-            throw new NotSupportedException();
+    [Fact]
+    public async Task FinishingWithNoDecisionFailsTheAttempt()
+    {
+        await RunAsync(new StubModel(_ => Say("All good.")), "t-1");
 
-        public object? GetService(Type serviceType, object? serviceKey = null) => null;
+        await AssertFailedAsync("The agent finished without recording a decision.");
+    }
 
-        public void Dispose()
+    [Fact]
+    public async Task AnErrorAfterAnApprovalStillPaysOnce()
+    {
+        var model = new StubModel(request => request.Replies == 0
+            ? Call(Decide("approve", 420m))
+            : throw new InvalidOperationException("Provider down."));
+
+        var result = await RunAsync(model, "t-1");
+
+        Assert.Equal("CLM-1001 | approve | $420.00 | decided", result.FormatLine());
+        var claim = await ClaimAsync();
+        Assert.Equal(420m, claim.Payment!.Amount);
+        Assert.Equal("note", claim.Steps[^1].Kind);
+        Assert.DoesNotContain(claim.Steps, s => s.Kind == "failure");
+    }
+
+    [Fact]
+    public async Task AnErrorAfterALargeApprovalLeavesThePaymentForSignOff()
+    {
+        var model = new StubModel(request => request.Replies switch
         {
-        }
+            0 => Call(Decide("approve", 1450m)),
+            1 => Call(("pay_claim", new { amount = 1450m })),
+            _ => throw new InvalidOperationException("Provider down."),
+        });
+
+        var result = await RunAsync(model, "t-1");
+
+        Assert.Equal("CLM-1001 | approve | $1,450.00 | awaiting_sign_off", result.FormatLine());
+        Assert.Null((await ClaimAsync()).Payment);
+        Assert.Contains("needs a handler's sign-off", model.Requests[^1].ToolResults.Last());
+    }
+
+    [Fact]
+    public async Task ASecondAttemptStartsCleanAndTheClaimIsLeftForAHandlerAfterIt()
+    {
+        var model = new StubModel(request => request.Replies switch
+        {
+            0 => Call(("get_claim", new { id = "CLM-1001" })),
+            1 => Call(("get_policy", new { policyId = "first-attempt-mark" })),
+            _ => throw new InvalidOperationException("first-attempt-error"),
+        });
+        await RunAsync(model, "t-1");
+        var firstAttempt = model.Requests.Count;
+
+        var result = await RunAsync(model, "t-2");
+
+        Assert.Equal("CLM-1001 | failed: first-attempt-error | left for a handler", result.FormatLine());
+        Assert.Equal(2, model.Requests[firstAttempt].Messages.Count);
+        Assert.Equal(model.Requests[0].AllText, model.Requests[firstAttempt].AllText);
+        Assert.DoesNotContain("first-attempt", model.Requests[firstAttempt + 1].AllText);
+        Assert.Equal(["t-1", "t-2"], (await ClaimAsync()).Steps.Select(s => s.ThreadId).Distinct());
+    }
+
+    [Fact]
+    public async Task BadInputGoesBackToTheModelWithTheReason()
+    {
+        var model = new StubModel(request => request.Replies switch
+        {
+            0 => Call(Decide("decline", 50m)),
+            1 => Call(("read_section", new { sectionId = "manual-99" }), ("get_policy", new { policyId = "../evaluations" })),
+            2 => Call(("pay_claim", new { amount = "lots" })),
+            3 => Call(Decide("decline", 0m)),
+            _ => Say("Done."),
+        });
+
+        var result = await RunAsync(model, "t-1");
+
+        Assert.Equal("CLM-1001 | decline | $0.00 | decided", result.FormatLine());
+        var answers = model.Requests[^1].ToolResults.ToList();
+        Assert.Equal("Refused: A declined or referred claim must have a payout of $0.00.", answers[0]);
+        Assert.Equal("Refused: There is no section manual-99.", answers[1]);
+        Assert.Equal("Refused: There is no policy ..%2Fevaluations.", answers[2]);
+        Assert.Contains((await ClaimAsync()).Steps, s => s.Text.StartsWith("pay_claim failed:"));
+    }
+
+    [Fact]
+    public async Task AClaimTheBackendWillNotStartIsReportedAndUntouched()
+    {
+        var model = new StubModel(_ => Say("Done."));
+
+        var result = await CreateAgent(model).RunAsync("CLM-1002", "t-1");
+
+        Assert.Equal("CLM-1002 | not started: Claim CLM-1002 is not on the run's to-do list. Add it first.", result.FormatLine());
+        Assert.Empty(model.Requests);
+    }
+
+    private Task<ClaimRunResult> RunAsync(StubModel model, string threadId, TimeSpan? timeLimit = null) =>
+        CreateAgent(model, timeLimit).RunAsync("CLM-1001", threadId);
+
+    private ClaimAgent CreateAgent(StubModel model, TimeSpan? timeLimit = null) =>
+        new(new UnderCoverApiClient(_backend), new AgentHarness(model), _runId, timeLimit);
+
+    private async Task<ClaimDetailDto> ClaimAsync() =>
+        (await _backend.GetFromJsonAsync<ClaimDetailDto>("/api/claims/CLM-1001"))!;
+
+    private async Task AssertFailedAsync(string reason)
+    {
+        var claim = await ClaimAsync();
+        Assert.Equal("waiting", claim.Status);
+        Assert.Equal(("failure", reason), claim.Steps.Select(s => (s.Kind, s.Text)).Last());
     }
 }

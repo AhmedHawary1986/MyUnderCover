@@ -1,113 +1,79 @@
-import { useEffect, useState } from "react";
-import { Link, useNavigate } from "react-router-dom";
-import { DecisionBadge } from "../DecisionBadge";
-import { EvaluationBadge } from "../EvaluationBadge";
-import { ModelsUsed } from "../ModelsUsed";
-import {
-  type ClaimEvaluation,
-  type ClaimQueueItem,
-  formatClaimType,
-  formatDuration,
-  formatModelCost,
-  formatStatus,
-  formatUsd,
-  listClaims,
-} from "../api";
+import { useCallback, useEffect, useState } from "react";
+import { getCurrentRun, listClaims } from "../api/client";
+import type {
+  ClaimEvaluation,
+  ClaimQueueItem,
+  ClaimStatus,
+  CurrentRun,
+} from "../api/types";
+import { ClaimsTable } from "../components/ClaimsTable";
+import { RunPanel } from "../components/RunPanel";
+import { StatusFilter } from "../components/StatusFilter";
+import { usePolling } from "../usePolling";
 
-export function QueuePage({ evaluations }: { evaluations: ClaimEvaluation[] }) {
-  const navigate = useNavigate();
-  const [claims, setClaims] = useState<ClaimQueueItem[]>([]);
-  const [error, setError] = useState<string | null>(null);
+interface Queue {
+  claims: ClaimQueueItem[];
+  run: CurrentRun | null;
+}
 
-  useEffect(() => {
-    listClaims()
-      .then(setClaims)
-      .catch(() => setError("Could not load claims queue."));
+export function QueuePage({
+  evaluations,
+  onRefresh,
+}: {
+  evaluations: ClaimEvaluation[];
+  onRefresh: () => void;
+}) {
+  const [queue, setQueue] = useState<Queue | null>(null);
+  const [failed, setFailed] = useState(false);
+  const [status, setStatus] = useState<ClaimStatus | null>(null);
+
+  const load = useCallback(() => {
+    Promise.all([listClaims(), getCurrentRun()])
+      .then(([claims, run]) => {
+        setQueue({ claims, run });
+        setFailed(false);
+      })
+      .catch(() => setFailed(true));
   }, []);
+  useEffect(load, [load]);
 
-  if (error) {
+  const refresh = useCallback(() => {
+    load();
+    onRefresh();
+  }, [load, onRefresh]);
+  usePolling(refresh);
+
+  if (!queue) {
     return (
       <section className="panel">
-        <p>{error}</p>
+        <p>{failed ? "Could not load claims queue." : "Loading queue..."}</p>
       </section>
     );
   }
 
+  const shown = queue.claims.filter((c) => !status || c.status === status);
   return (
-    <section className="panel">
-      <h2>Claims queue</h2>
-      <div className="table-wrap">
-        <table className="queue-table">
-          <thead>
-            <tr>
-              <th>Claim</th>
-              <th>Customer</th>
-              <th>Type</th>
-              <th>Claimed</th>
-              <th>Status</th>
-              <th>LLM decision</th>
-              <th>Handler decision</th>
-              <th>Check</th>
-              <th>Model cost</th>
-              <th>LLM time</th>
-              <th>Model</th>
-            </tr>
-          </thead>
-          <tbody>
-            {claims.map((claim) => {
-              const evaluation = evaluations.find(
-                (e) => e.claimId === claim.claimId,
-              );
-              return (
-                <tr
-                  key={claim.claimId}
-                  className="queue-row"
-                  onClick={() => navigate(`/claims/${claim.claimId}`)}
-                >
-                  <td className="mono">
-                    <Link
-                      to={`/claims/${claim.claimId}`}
-                      onClick={(e) => e.stopPropagation()}
-                    >
-                      {claim.claimId}
-                    </Link>
-                  </td>
-                  <td>{claim.customerName}</td>
-                  <td>{formatClaimType(claim.claimType)}</td>
-                  <td className="mono">{formatUsd(claim.amountClaimed)}</td>
-                  <td>
-                    <span className={`badge badge-${claim.status}`}>
-                      {formatStatus(claim.status)}
-                    </span>
-                  </td>
-                  <td>
-                    <DecisionBadge
-                      decision={claim.decision}
-                      payout={claim.payout}
-                    />
-                  </td>
-                  <td>
-                    <DecisionBadge
-                      decision={evaluation?.expectedDecision}
-                      payout={evaluation?.expectedPayout}
-                    />
-                  </td>
-                  <td>
-                    <EvaluationBadge evaluation={evaluation} />
-                  </td>
-                  <td className="mono">{formatModelCost(claim.modelCost)}</td>
-                  <td className="mono">
-                    {formatDuration(claim.modelDurationMs)}
-                  </td>
-                  <td>
-                    <ModelsUsed models={claim.modelsUsed} />
-                  </td>
-                </tr>
-              );
-            })}
-          </tbody>
-        </table>
-      </div>
-    </section>
+    <>
+      {failed && (
+        <p role="alert" className="error-text">
+          Could not refresh the queue. Trying again.
+        </p>
+      )}
+      <RunPanel run={queue.run} />
+      <section className="panel" aria-label="Claims queue">
+        <div className="panel-heading">
+          <h2>Claims queue</h2>
+          <StatusFilter
+            claims={queue.claims}
+            selected={status}
+            onSelect={setStatus}
+          />
+        </div>
+        <ClaimsTable claims={shown} evaluations={evaluations} />
+        {shown.length === 0 && (
+          <p className="muted">No claims in this state.</p>
+        )}
+      </section>
+    </>
   );
 }
