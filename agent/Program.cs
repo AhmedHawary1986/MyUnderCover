@@ -15,6 +15,7 @@ var apiKey = Environment.GetEnvironmentVariable("OPENROUTER_API_KEY")
     ?? throw new InvalidOperationException("OPENROUTER_API_KEY is not set.");
 var backendUrl = Environment.GetEnvironmentVariable("BACKEND_URL") ?? UnderCoverApiClient.DefaultBaseUrl;
 var modelName = AgentConfig.GetModelName(Environment.GetEnvironmentVariable);
+using var tracing = Langfuse.StartTracing(Environment.GetEnvironmentVariable);
 
 using var httpClient = new HttpClient { BaseAddress = new Uri(backendUrl) };
 using var chatClient = OpenRouter.CreateClient(apiKey, modelName);

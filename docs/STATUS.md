@@ -10,6 +10,8 @@ The claims pilot (`docs/PLAN.md`) and the work to get ready for harder claims (`
 - `agent/`: .NET 9 UnderCover Agent using `Microsoft.Extensions.AI` against OpenRouter (`deepseek/deepseek-v4.1-flash` with low reasoning effort by default, or `MODEL_NAME`), with tools `get_claim`, `get_policy`, `get_claim_history`, `read_section`, `record_decision`, and `pay_claim`. Every tool call and result is recorded as a step on the claim. The tools use strict schemas (structured output), and requests go only to providers that support every parameter sent (`provider.require_parameters`). The model, provider and cost OpenRouter reports for each model call are recorded on the claim.
 - Agent structure: `Api/` is the only code that calls the backend, `Harness/` runs any agent and knows nothing about claims, and `Tools/` holds every tool. `AgentRunner`, `QueueAgent` and `ClaimAgent` hold the business logic.
 - Queue agent and helpers: `QueueAgent` plans the run as a to-do list, chooses the order and hands each claim to a `ClaimAgent` helper with a conversation of its own, which reports back in one line. A helper that errors, takes over five minutes or records no decision fails that attempt, and an approved payout it did not pay is paid by the code. `AgentRunner` starts another pass when a claim within the cap is still waiting or the queue agent fails, and stops with exit code 1 after three passes with no progress.
+- Langfuse tracing: off unless `LANGFUSE_ENABLED=true`, which then needs `LANGFUSE_BASE_URL`, `LANGFUSE_PUBLIC_KEY` and `LANGFUSE_SECRET_KEY` (the agent stops at start-up when one is missing). Each run is one trace: an `agent_run` span with what the run was asked to do, how it ended (a run that stops with claims waiting is a warning) and its log lines as events. Inside it, the harness traces each agent conversation as an `invoke_agent` span with its model calls (prompts, replies, token usage and OpenRouter's cost) and tool calls, and marks a conversation that fails or times out as an error. The traces go to Langfuse's OpenTelemetry endpoint in the session `run-<id>`.
+- Evals: `evals/` ports the Week 2 Day 1 lab of the Python project. It runs two experiments on the 25 claims in `data/evals/harder`, one where the agent works out each payout itself and one where it uses the `calculate_payout` tool, UnderCover's payout rules in code. It scores decision accuracy, accuracy (payout within a dollar), precision, recall, Cohen's kappa, the cost of mistakes, the straight-through rate and the model cost, and prints a confusion matrix, the mistakes and a comparison. With `LANGFUSE_ENABLED=true`, it also saves the claims as the dataset `harder-claims` and each run as an experiment with its traces and scores. Langfuse Cloud removed the call that linked traces to a dataset in November 2026, so it builds the experiment from attributes that every span in a trace carries (`TraceContextProcessor`). The product agent does not have the payout tool yet. A live run on the 5 tiny claims on December 22, 2026 matched our handlers on all five in both experiments, for $0.02 in total. The full 25 have not been run yet.
 - `shared/`: the `.env` loader that the backend and the agent both use.
 - `dashboard/`: React + Vite + TypeScript dashboard in UnderCover brand styling (light and dark mode) with Queue (`/`), Claim detail (`/claims/:claimId`) with live polling and handler sign-off, and read-only Instructions (`/instructions`).
 - Queue filter: the queue can be filtered by status, with a count for each. The claim page leads with the decision, payout and sign-off, then the customer's file, with the policy and the agent check beside them.
@@ -51,6 +53,12 @@ How it happened: every check measured behavior (tests, coverage, formatting) and
 - Run the agent on one claim:
   ```powershell
   dotnet run --project agent -- CLM-1001
+  ```
+- Run the experiments on the harder claims (calls the model), on 5 claims, or averaged over several runs:
+  ```powershell
+  dotnet run --project evals
+  dotnet run --project evals -- --tiny
+  dotnet run --project evals -- --times 3
   ```
 - Run all checks (.NET format/build/tests + 80% coverage, dashboard format/lint/typecheck/tests + 80% coverage, Playwright E2E):
   ```powershell

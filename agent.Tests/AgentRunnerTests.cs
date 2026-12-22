@@ -252,6 +252,42 @@ public class AgentRunnerTests(UnderCoverApiFactory factory) : IClassFixture<Unde
         Assert.Equal(run.ModelRunId, (await CurrentRunAsync()).ModelRunId);
     }
 
+    [Fact]
+    public async Task ARunIsOneTraceWithItsLogLinesAndHowItEnded()
+    {
+        using var recorder = new TraceRecorder();
+        var model = CreateModel(request => request.Replies switch
+        {
+            0 => Plan("CLM-1001", "CLM-1002"),
+            1 => Work("CLM-1001", "CLM-1002"),
+            _ => Say("Two claims declined."),
+        });
+
+        await RunAsync(model, cap: 2);
+
+        var sessionId = RunTrace.SessionId((await CurrentRunAsync()).ModelRunId);
+        var root = recorder.Spans.Single(a => a.DisplayName == "agent_run" && a.GetTagItem("langfuse.session.id") as string == sessionId);
+        Assert.Equal("Work the queue, at most 2 claims", root.GetTagItem("langfuse.observation.input"));
+        Assert.Equal("Two claims declined.", root.GetTagItem("langfuse.observation.output"));
+        Assert.Null(root.GetTagItem("langfuse.observation.level"));
+        var trace = recorder.Inside(root);
+        Assert.Equal(3, trace.Count(a => a.DisplayName.StartsWith("invoke_agent ")));
+        Assert.Equal(_log, trace.Where(a => a.DisplayName == "log").OrderBy(a => a.StartTimeUtc).Select(a => a.GetTagItem("langfuse.observation.output")));
+    }
+
+    [Fact]
+    public async Task ARunThatStopsWithClaimsWaitingIsAWarningInTheTrace()
+    {
+        using var recorder = new TraceRecorder();
+        var outcome = await RunAsync(CreateModel(_ => Say("Nothing to do.")), cap: 1);
+
+        var sessionId = RunTrace.SessionId((await CurrentRunAsync()).ModelRunId);
+        var root = recorder.Spans.Single(a => a.DisplayName == "agent_run" && a.GetTagItem("langfuse.session.id") as string == sessionId);
+        Assert.False(outcome.Completed);
+        Assert.Equal("WARNING", root.GetTagItem("langfuse.observation.level"));
+        Assert.Equal(outcome.Summary, root.GetTagItem("langfuse.observation.status_message"));
+    }
+
     private static bool IsQueue(ModelRequest request) => request.SystemPrompt.StartsWith("# Running the Queue");
 
     private static ChatResponse Plan(params string[] claimIds) =>

@@ -93,7 +93,11 @@ test.describe("UnderCover Claims Pilot", () => {
     await clm1001Row.click();
 
     await expect(page).toHaveURL(/\/claims\/CLM-1001$/);
-    await expect(page.getByText("Decided")).toBeVisible();
+    await expect(
+      page
+        .getByRole("region", { name: "Claim", exact: true })
+        .getByText("Decided"),
+    ).toBeVisible();
     await expect(
       page.getByText("Covered trip delay over 6 hours with receipts."),
     ).toBeVisible();

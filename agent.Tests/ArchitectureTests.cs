@@ -22,6 +22,24 @@ public class ArchitectureTests
     }
 
     [Fact]
+    public void OnlyTheLangfuseClientCallsLangfuse()
+    {
+        var offenders = SourceFiles("evals")
+            .Where(f => f.Path != "evals/Langfuse/LangfuseApiClient.cs" && Regex.IsMatch(f.Text, @"""/?api/|\bHttpClient\b"));
+
+        Assert.Empty(offenders.Select(f => f.Path));
+    }
+
+    [Fact]
+    public void TheAgentKnowsNothingAboutTheEvaluation()
+    {
+        var project = File.ReadAllText(Path.Combine(Root, "agent", "UnderCover.Agent.csproj"));
+
+        Assert.DoesNotContain("evals", project, StringComparison.OrdinalIgnoreCase);
+        Assert.Empty(SourceFiles("agent").Where(f => f.Text.Contains("evals", StringComparison.OrdinalIgnoreCase)).Select(f => f.Path));
+    }
+
+    [Fact]
     public void TheHarnessKnowsNothingAboutClaims()
     {
         var domain = new Regex(@"UnderCover\.Agent\.(Api|Tools)|\b(ClaimId|CLM-|Payout|Polic(y|ies))\b");
@@ -32,8 +50,9 @@ public class ArchitectureTests
     [Fact]
     public void ToolsLiveInTheToolsFolder()
     {
-        var offenders = SourceFiles("agent")
-            .Where(f => !f.Path.StartsWith("agent/Tools/") && f.Text.Contains("StrictTool.Create(", StringComparison.Ordinal));
+        var offenders = new[] { "agent", "evals" }
+            .SelectMany(SourceFiles)
+            .Where(f => !f.Path.Contains("/Tools/") && f.Text.Contains("StrictTool.Create(", StringComparison.Ordinal));
 
         Assert.Empty(offenders.Select(f => f.Path));
     }
@@ -51,7 +70,7 @@ public class ArchitectureTests
     [Fact]
     public void FilesStayShortEnoughToReview()
     {
-        var offenders = new[] { "agent", "backend", "shared" }
+        var offenders = new[] { "agent", "backend", "evals", "shared" }
             .SelectMany(SourceFiles)
             .Where(f => !f.Path.Contains("/Migrations/") && f.Text.Count(c => c == '\n') > MaxFileLines);
 
