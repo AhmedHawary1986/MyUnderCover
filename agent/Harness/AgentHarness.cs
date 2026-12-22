@@ -9,7 +9,7 @@ public sealed class AgentHarness(IChatClient chatClient)
 {
     public const string TelemetrySourceName = "UnderCover.Agent.Harness";
 
-    internal static readonly ActivitySource Telemetry = new(TelemetrySourceName);
+    public static readonly ActivitySource Telemetry = new(TelemetrySourceName);
 
     // Returns the agent's closing message.
     public async Task<string> RunAsync(AgentTask task, CancellationToken cancellationToken = default)

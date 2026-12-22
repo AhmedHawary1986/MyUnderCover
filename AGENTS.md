@@ -42,6 +42,7 @@ The agent runs from the command line: `dotnet run --project agent` works every w
 - `docs/`: the main documentation for the product build
 - `backend/`: ASP.NET Core Web API (.NET) with Entity Framework Core and Microsoft SQL Server
 - `agent/`: .NET AI agent project
+- `evals/`: experiments that score an agent on the harder claims
 - `shared/`: code the backend and the agent both use
 - `dashboard/`: React, Vite and TypeScript frontend
 - `e2e/`: Playwright end-to-end tests

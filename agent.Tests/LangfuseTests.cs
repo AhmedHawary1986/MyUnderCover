@@ -3,6 +3,8 @@ using System.Diagnostics;
 using System.Text;
 using Microsoft.Extensions.AI;
 using Microsoft.Extensions.DependencyInjection;
+using OpenTelemetry;
+using OpenTelemetry.Trace;
 using ChatCompletion = OpenAI.Chat.ChatCompletion;
 using UnderCover.Agent.Harness;
 using Xunit;
@@ -118,6 +120,26 @@ public class LangfuseTests
 
         var chat = Assert.Single(recorder.Inside(recorder.Agent(name)), a => a.GetTagItem("gen_ai.operation.name") as string == "chat");
         Assert.Equal("""{"total":0.0012}""", chat.GetTagItem("langfuse.observation.cost_details"));
+    }
+
+    [Fact]
+    public async Task EverySpanTakesTheExperimentFromItsParent()
+    {
+        using var recorder = new TraceRecorder();
+        using var tracing = Sdk.CreateTracerProviderBuilder()
+            .AddSource(AgentHarness.TelemetrySourceName)
+            .AddProcessor(new TraceContextProcessor())
+            .Build();
+        using var root = AgentHarness.Telemetry.StartActivity("root")!;
+        root.SetTag("langfuse.experiment.id", "experiment-1").SetTag("langfuse.experiment.description", "Only on the root");
+
+        await RunAsync(new StubModel(request => request.Replies == 0 ? Call(("ping", new { })) : Say("Done.")));
+
+        var inside = recorder.Inside(root);
+        Assert.Contains(inside, s => s.DisplayName == "execute_tool ping");
+        Assert.All(inside, s => Assert.Equal("experiment-1", s.GetTagItem("langfuse.experiment.id")));
+        Assert.All(inside, s => Assert.Equal("run-7", s.GetTagItem("langfuse.session.id")));
+        Assert.All(inside, s => Assert.Null(s.GetTagItem("langfuse.experiment.description")));
     }
 
     private static async Task<string> RunAsync(StubModel model, string? name = null, TimeSpan? timeLimit = null)

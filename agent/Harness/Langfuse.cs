@@ -6,7 +6,13 @@ using OpenTelemetry.Trace;
 
 namespace UnderCover.Agent.Harness;
 
-public sealed record LangfuseSettings(Uri TracesEndpoint, string AuthorizationHeader);
+// Credentials are the public and secret keys, encoded for basic authentication.
+public sealed record LangfuseSettings(Uri BaseUrl, string Credentials)
+{
+    public Uri TracesEndpoint => new(BaseUrl, "api/public/otel/v1/traces");
+
+    public string AuthorizationHeader => $"Authorization=Basic {Credentials}";
+}
 
 // Sends the harness's traces to Langfuse over OpenTelemetry when LANGFUSE_ENABLED is true.
 public static class Langfuse
@@ -21,8 +27,8 @@ public static class Langfuse
         var baseUrl = Required(getEnv, "LANGFUSE_BASE_URL").TrimEnd('/');
         var credentials = $"{Required(getEnv, "LANGFUSE_PUBLIC_KEY")}:{Required(getEnv, "LANGFUSE_SECRET_KEY")}";
         return new LangfuseSettings(
-            new Uri($"{baseUrl}/api/public/otel/v1/traces"),
-            $"Authorization=Basic {Convert.ToBase64String(Encoding.UTF8.GetBytes(credentials))}");
+            new Uri($"{baseUrl}/"),
+            Convert.ToBase64String(Encoding.UTF8.GetBytes(credentials)));
     }
 
     // Returns null when Langfuse is off. Disposing the provider sends the traces still waiting.
@@ -31,11 +37,12 @@ public static class Langfuse
             ? Sdk.CreateTracerProviderBuilder()
                 .ConfigureResource(r => r.AddService("undercover-agent"))
                 .AddSource(AgentHarness.TelemetrySourceName)
+                .AddProcessor(new TraceContextProcessor())
                 .AddOtlpExporter(o =>
                 {
                     o.Endpoint = settings.TracesEndpoint;
                     o.Protocol = OtlpExportProtocol.HttpProtobuf;
-                    o.Headers = settings.AuthorizationHeader;
+                    o.Headers = $"{settings.AuthorizationHeader},x-langfuse-ingestion-version=4";
                 })
                 .Build()
             : null;

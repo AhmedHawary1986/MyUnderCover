@@ -20,6 +20,14 @@ dotnet run --project agent -- CLM-1001   # one claim
 
 To trace the agent in Langfuse, set `LANGFUSE_ENABLED=true` with `LANGFUSE_BASE_URL`, `LANGFUSE_PUBLIC_KEY` and `LANGFUSE_SECRET_KEY` in `.env`.
 
+Compare the agent working out payouts itself with the agent using a payout tool, on 25 harder claims (this calls the model):
+
+```powershell
+dotnet run --project evals                # all 25 claims
+dotnet run --project evals -- --tiny      # 5 claims
+dotnet run --project evals -- --times 3   # average over 3 runs
+```
+
 Put every claim back in the queue, with `npm run dev` running:
 
 ```powershell
@@ -38,7 +46,7 @@ See `docs/STATUS.md` for full details.
 
 ```text
 MyUnderCover/
-├── UnderCover.sln                # .NET solution (backend, agent, and their test projects)
+├── UnderCover.sln                # .NET solution (backend, agent, evals and the test projects)
 ├── package.json                  # Root npm workspace: dev, check, and hook scripts
 ├── dotnet-tools.json             # Local .NET tools (e.g. EF Core CLI)
 ├── .env.example                  # Template for .env (API key, model, backend URL, DB connection, Langfuse)
@@ -60,7 +68,16 @@ MyUnderCover/
 │   ├── QueueAgent.cs             # Plans the run and hands out claims
 │   ├── ClaimAgent.cs             # Works one claim in a fresh conversation
 │   └── Program.cs                # Commands: the queue, a capped run, or one claim
-├── agent.Tests/                  # xUnit tests for the agent, and the architecture rules
+├── agent.Tests/                  # xUnit tests for the agent and the evals, and the architecture rules
+│
+├── evals/                        # Experiments on the harder claims, scored against the handlers
+│   ├── Payout/                   # UnderCover's payout rules
+│   ├── Tools/                    # record_decision and calculate_payout
+│   ├── Scoring/                  # Accuracy, precision, recall, kappa, cost of mistakes
+│   ├── Langfuse/                 # Dataset, experiment runs and scores in Langfuse
+│   ├── EvalAgent.cs              # Decides one claim, with or without the payout tool
+│   ├── ExperimentRunner.cs       # Runs an experiment on every claim
+│   └── Program.cs                # Runs and compares the two experiments
 │
 ├── shared/                       # Code the backend and the agent both use
 │
